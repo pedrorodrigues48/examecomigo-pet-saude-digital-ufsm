@@ -12,9 +12,20 @@ export function numeroDoValor(valor: unknown): number | null {
   return Number(texto);
 }
 
-/** Faixa no formato do portal ("3.5 - 5.1", "70 a 99", "4000 – 11000"). */
+/**
+ * Faixa no formato do portal ("3.5 - 5.1", "70 a 99", "4000 – 11000") ou de um lado só
+ * ("< 190", "> 40"). O limite conta como dentro: 190 com referência "< 190" não vira "acima".
+ */
 export function lerFaixa(ref: unknown): { minimo: number; maximo: number } | null {
   if (typeof ref !== 'string') return null;
+  const limite = ref.trim().match(/^([<>]|≤|≥)\s*(\d+(?:[.,]\d+)?)$/);
+  if (limite) {
+    const numero = numeroDoValor(limite[2]);
+    if (numero === null) return null;
+    return limite[1] === '<' || limite[1] === '≤'
+      ? { minimo: Number.NEGATIVE_INFINITY, maximo: numero }
+      : { minimo: numero, maximo: Number.POSITIVE_INFINITY };
+  }
   const partes = ref.trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:-|–|—|a|até)\s*(\d+(?:[.,]\d+)?)$/i);
   if (!partes) return null;
   const minimo = numeroDoValor(partes[1]);

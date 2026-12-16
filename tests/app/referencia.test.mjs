@@ -56,3 +56,14 @@ test('números aparecem no formato brasileiro', () => {
   assert.equal(formatarNumeros('Negativo'), 'Negativo');
   assert.equal(formatarNumeros(undefined), '');
 });
+
+test('referência de um lado só', () => {
+  assert.deepEqual(lerFaixa('< 190'), { minimo: Number.NEGATIVE_INFINITY, maximo: 190 });
+  assert.deepEqual(lerFaixa('> 40'), { minimo: 40, maximo: Number.POSITIVE_INFINITY });
+  assert.equal(situacaoDoValor('186', '< 190'), 'dentro');
+  assert.equal(situacaoDoValor('190', '< 190'), 'dentro');
+  assert.equal(situacaoDoValor('240', '< 190'), 'acima');
+  assert.equal(situacaoDoValor('35', '> 40'), 'abaixo');
+  assert.equal(lerFaixa('< abc'), null);
+  assert.equal(formatarNumeros('< 1500'), '< 1.500');
+});
