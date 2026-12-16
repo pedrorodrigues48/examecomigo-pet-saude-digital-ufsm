@@ -88,6 +88,7 @@ def test_codigo_novo_do_paciente():
     assert extrair_id_paciente(["Código do paciente: ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"]) == "ABCDEFGHJKMNPQRSTVWXYZ012345"
     # I/L viram 1 e O vira 0, como no app e no banco
     assert extrair_id_paciente(["Código MedCloud abcd efgh jkmn pqrs tvwx yzol 2345"]) == "ABCDEFGHJKMNPQRSTVWXYZ012345"
+    assert extrair_id_paciente(["Código ExameComigo: ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"]) == "ABCDEFGHJKMNPQRSTVWXYZ012345"
     # U não existe no alfabeto; código curto demais não é aceito
     assert extrair_id_paciente(["Código do paciente: UBCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"]) is None
     assert extrair_id_paciente(["Código do paciente: ABCD-EFGH-JKMN"]) is None

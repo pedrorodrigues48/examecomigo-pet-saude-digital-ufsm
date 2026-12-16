@@ -34,10 +34,10 @@ export function LaudoLogo({ tamanho = 22, papel = '#FFFFFF' }: { tamanho?: numbe
 /** Logo + nome, para fundo escuro. */
 export default function Marca() {
   return (
-    <View style={styles.linha} accessible accessibilityLabel="MedCloud">
+    <View style={styles.linha} accessible accessibilityLabel="ExameComigo">
       <LaudoLogo />
       <Text style={styles.nome}>
-        Med<Text style={styles.destaque}>Cloud</Text>
+        Exame<Text style={styles.destaque}>Comigo</Text>
       </Text>
     </View>
   );

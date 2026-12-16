@@ -235,7 +235,7 @@ function mostrarExames(conteudo) {
     const lista = el('listaExames');
     lista.replaceChildren(...exames.map(cartaoExame));
     el('tituloExames').textContent = exames.length === 1 ? '1 exame' : `${exames.length} exames`;
-    el('resumoExames').textContent = 'Compartilhados pelo paciente pelo app MedCloud.';
+    el('resumoExames').textContent = 'Compartilhados pelo paciente pelo app ExameComigo.';
 
     fecharCamera();
     el('telaCodigo').hidden = true;

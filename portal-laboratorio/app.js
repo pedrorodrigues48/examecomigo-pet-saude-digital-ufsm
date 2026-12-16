@@ -102,7 +102,7 @@ async function entrarNoPainel(sessao) {
             // Sem internet: o SDK apaga a sessão local mesmo assim.
         }
         trocarTela('loginScreen');
-        avisoLogin('Este portal é só para o laboratório. Pacientes veem seus exames pelo app MedCloud.');
+        avisoLogin('Este portal é só para o laboratório. Pacientes veem seus exames pelo app ExameComigo.');
         return;
     }
     mostrarUsuario(sessao);

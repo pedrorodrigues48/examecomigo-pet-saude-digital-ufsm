@@ -205,7 +205,7 @@ export async function fazerBackup(
 export async function restaurarBackup(aoProgredir?: (feitos: number, total: number) => void): Promise<Exame[]> {
   const token = await tokenDoGoogle();
   const noDrive = await listar(token);
-  if (!noDrive.has(NOME_LISTA)) throw new Error('Não há backup do MedCloud nesta conta Google.');
+  if (!noDrive.has(NOME_LISTA)) throw new Error('Não há backup do ExameComigo nesta conta Google.');
   const exames = await listaDoDrive(token, noDrive.get(NOME_LISTA));
 
   for (let i = 0; i < exames.length; i++) {

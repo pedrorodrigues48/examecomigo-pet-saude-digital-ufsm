@@ -1,4 +1,4 @@
-# App do Paciente (MedCloud Mobile)
+# App do Paciente (ExameComigo)
 
 Aplicativo móvel (React Native + Expo, SDK 54) em que o paciente recebe e guarda os laudos enviados pelo
 laboratório através do [portal do laboratório](../portal-laboratorio/).

@@ -1,4 +1,4 @@
-# Auditoria do MedCloud (16/11/2026)
+# Auditoria do ExameComigo (16/11/2026)
 
 Revisão de todo o código do repositório (portal do laboratório + API de leitura de PDF).
 Na época, o app do paciente (React Native) ainda não estava no repositório. Ele entrou depois (D1) e foi revisado na passada de dezembro, mais abaixo.

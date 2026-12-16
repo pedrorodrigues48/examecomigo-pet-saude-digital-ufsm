@@ -47,7 +47,7 @@ export default function TelaInicial() {
     if (!identidade) return;
     await Share.share({
       message:
-        `Meu código de paciente MedCloud: ${formatarCodigo(identidade.codigo)}\n` +
+        `Meu código de paciente do ExameComigo: ${formatarCodigo(identidade.codigo)}\n` +
         'Não compartilhe: com ele dá para ver exames que ainda não chegaram ao meu celular.',
     });
   };

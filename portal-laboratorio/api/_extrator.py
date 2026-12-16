@@ -168,7 +168,7 @@ _UNIDADES_EQUIVALENTES: dict[str, tuple[str, ...]] = {
 # Linhas com resultado antigo não podem ser confundidas com o resultado atual.
 _RESULTADO_ANTERIOR = re.compile(r"anterior|historico|evolutivo")
 
-_ROTULO_PACIENTE = r"(?:(?:id|c[oó]d(?:igo)?\.?)\s*(?:d[oa]\s*)?(?:paciente|medcloud)|prontu[aá]rio)\s*(?:n[ºo°.]*)?\s*[:\-]?\s*"
+_ROTULO_PACIENTE = r"(?:(?:id|c[oó]d(?:igo)?\.?)\s*(?:d[oa]\s*)?(?:paciente|medcloud|exame\s*comigo)|prontu[aá]rio)\s*(?:n[ºo°.]*)?\s*[:\-]?\s*"
 _ID_PACIENTE = re.compile(_ROTULO_PACIENTE + r"(\d{5,8})(?!\d)", re.IGNORECASE)
 # Código novo do app: 28 caracteres em base32 Crockford, impresso em grupos de 4 (XXXX-XXXX-...).
 _CODIGO_PACIENTE = re.compile(

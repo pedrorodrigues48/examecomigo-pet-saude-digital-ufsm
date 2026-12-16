@@ -1,4 +1,4 @@
-"""API do MedCloud: lê o laudo em PDF e devolve os exames encontrados."""
+"""API do ExameComigo: lê o laudo em PDF e devolve os exames encontrados."""
 
 import json
 import logging
@@ -28,7 +28,7 @@ VALIDADE_LINK = 300  # segundos que o link assinado do PDF vale
 
 log = logging.getLogger("medcloud")
 
-app = FastAPI(title="MedCloud API", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="ExameComigo API", docs_url=None, redoc_url=None, openapi_url=None)
 # Conta do paciente, caixa de exames, compartilhamento com o médico e limpeza (_conta.py).
 app.include_router(rotas_da_conta)
 
