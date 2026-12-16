@@ -156,6 +156,13 @@ h2 {
     min-height: 100vh;
 }
 
+/* Em tela larga o painel verde para de crescer; o lado do formulário fica com o resto. */
+@media (min-width: 1280px) {
+    .acesso {
+        grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
+    }
+}
+
 .acesso-arte {
     display: flex;
     flex-direction: column;
