@@ -135,6 +135,12 @@ _REFERENCIA = re.compile(
     r"limitrofe|\bate\b|inferior|superior|\bmenor\b|\bmaior\b|\bacima\b|\babaixo\b|"
     r"adultos?|homens|mulheres|criancas|masculino|feminino"
 )
+# Referência de um lado só: "menor que 190", "inferior a 150", "até 40", "< 5", "maior que 40".
+_LIMITE = re.compile(
+    r"(?:(?P<menor>menor\s+(?:ou\s+igual\s+)?(?:que|a)|inferior\s+a|\bate\b|abaixo\s+de|<=?|≤)"
+    r"|(?P<maior>maior\s+(?:ou\s+igual\s+)?(?:que|a)|superior\s+a|acima\s+de|>=?|≥))"
+    r"\s*:?\s*(?P<numero>\d[\d.,]*\d|\d)"
+)
 _MIL = re.compile(r"^\s*(?:mil\b|x?\s*10\s*\^?\s*[3³]|x\s*10e3|k\s*/)")
 _PORCENTO = re.compile(r"^\s*%")
 _UNIDADE_ABSOLUTA = re.compile(r"^\s*(?:/\s*(?:mm|µl|ul|mcl)|mil\b|x?\s*10)")
@@ -296,6 +302,17 @@ def _ler_valor(resto: str, exame: Exame) -> dict | None:
             referencia = " - ".join(_formatar(_para_numero(faixa.group(n), exame)) for n in (1, 2))
         except ValueError:
             referencia = ""
+    elif not faixa:
+        # Sem faixa "X a Y": aceita um limite só ("< 190", "> 40"), e só quando é o único da linha.
+        # Com vários ("desejável: menor que 190; alto: maior que 240") não dá para saber qual vale.
+        limites = list(_LIMITE.finditer(limpo, escolhido.end()))
+        if len(limites) == 1:
+            limite = limites[0]
+            try:
+                numero = _formatar(_para_numero(limite.group("numero"), exame))
+                referencia = f"{'<' if limite.group('menor') else '>'} {numero}"
+            except ValueError:
+                referencia = ""
 
     return {
         "valor": _formatar(valor),

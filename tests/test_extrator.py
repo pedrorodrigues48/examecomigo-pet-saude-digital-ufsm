@@ -268,3 +268,19 @@ def test_sinal_negativo_e_numero_quebrado_ficam_de_fora():
 def test_referencia_sem_unidade_nao_parece_numero_quebrado():
     (item,) = extrair_exames(["TSH 2,5 0,4 a 4,0"])
     assert (item["valor"], item["ref"]) == ("2.5", "0.4 - 4")
+
+
+def test_referencia_de_um_lado_so():
+    (item,) = extrair_exames(["Colesterol total ... 186 mg/dL      Referência: menor que 190"])
+    assert (item["valor"], item["ref"]) == ("186", "< 190")
+    (item,) = extrair_exames(["Colesterol HDL 52 mg/dL maior que 40"])
+    assert item["ref"] == "> 40"
+    (item,) = extrair_exames(["Triglicerídeos 120 mg/dL Desejável: inferior a 150"])
+    assert item["ref"] == "< 150"
+    (item,) = extrair_exames(["Glicose 92 mg/dL até 99"])
+    assert item["ref"] == "< 99"
+
+
+def test_varios_limites_na_linha_nao_viram_referencia():
+    (item,) = extrair_exames(["Colesterol total 186 mg/dL Desejável: menor que 190 Alto: maior que 240"])
+    assert (item["valor"], item["ref"]) == ("186", "")
