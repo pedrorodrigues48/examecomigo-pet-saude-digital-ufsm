@@ -160,7 +160,9 @@ h2 {
     display: flex;
     flex-direction: column;
     gap: 28px;
-    padding: 36px clamp(24px, 4vw, 56px);
+    /* Uma coluna só, de até 560px, no meio do painel: marca, desenho, frase e
+       rodapé dividem a mesma borda esquerda em qualquer largura de tela. */
+    padding: 36px max(clamp(24px, 4vw, 56px), calc((100% - 560px) / 2));
     background: var(--verde-noite);
     color: #fff;
 }
@@ -198,23 +200,18 @@ h2 {
     margin-top: auto;
 }
 
-/* Desenho e frase ficam no meio do painel; marca e rodapé seguem nos cantos. */
-.arte-exames,
-.arte-texto {
-    align-self: center;
-    width: min(100%, 440px);
-}
-
 .arte-texto h2 {
     font-size: clamp(26px, 2.6vw, 34px);
     line-height: 1.12;
     letter-spacing: -0.02em;
     max-width: 17ch;
+    text-wrap: balance;
 }
 
 .arte-texto p {
     margin-top: 12px;
     max-width: 44ch;
+    text-wrap: pretty;
     color: rgba(255, 255, 255, 0.78);
 }
 
@@ -251,11 +248,6 @@ h2 {
         width: 32px;
         height: 43px;
         margin-right: 10px;
-    }
-
-    .arte-exames,
-    .arte-texto {
-        align-self: flex-start;
     }
 
     .arte-exames {
