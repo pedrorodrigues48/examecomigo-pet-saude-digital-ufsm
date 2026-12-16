@@ -3,7 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ehValorLaboratorial, Exame } from '../lib/exames';
-import { situacaoDoValor, TEXTO_SITUACAO } from '../lib/referencia';
+import { formatarNumeros, situacaoDoValor, TEXTO_SITUACAO } from '../lib/referencia';
 import { cor, corCategoria, fonte, fonteMonoForte, raio } from '../lib/tema';
 import Botao from './Botao';
 
@@ -51,9 +51,10 @@ export default function CartaoExame({ exame, abrindo, lendo, onVerPdf, onVerImag
           {valores.map((v, i) => {
             const situacao = situacaoDoValor(v.valor, v.ref);
             const fora = situacao === 'abaixo' || situacao === 'acima';
-            const referencia = v.ref ? `Referência do laudo: ${v.ref}${v.uni ? ` ${v.uni}` : ''}` : '';
+            const valorTexto = formatarNumeros(v.valor);
+            const referencia = v.ref ? `Referência do laudo: ${formatarNumeros(v.ref)}${v.uni ? ` ${v.uni}` : ''}` : '';
             const rotulo = [
-              `${v.nome}: ${v.valor} ${v.uni ?? ''}`.trim(),
+              `${v.nome}: ${valorTexto} ${v.uni ?? ''}`.trim(),
               referencia,
               fora && situacao ? TEXTO_SITUACAO[situacao] : '',
               'Ver histórico',
@@ -71,7 +72,7 @@ export default function CartaoExame({ exame, abrindo, lendo, onVerPdf, onVerImag
                 <View style={styles.valorLinha}>
                   <Text style={styles.valorNome} numberOfLines={1}>{v.nome}</Text>
                   <Text style={styles.valorNumero}>
-                    {v.valor}
+                    {valorTexto}
                     {v.uni ? <Text style={styles.valorUnidade}> {v.uni}</Text> : null}
                   </Text>
                   <Feather name="chevron-right" size={16} color={cor.tinta3} />

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { lerFaixa, numeroDoValor, situacaoDoValor } from '../../app-paciente/lib/referencia.ts';
+import { formatarNumeros, lerFaixa, numeroDoValor, situacaoDoValor } from '../../app-paciente/lib/referencia.ts';
 
 test('valor com vírgula ou ponto vira número', () => {
   assert.equal(numeroDoValor('5,2'), 5.2);
@@ -41,4 +41,18 @@ test('situação do valor em relação à referência', () => {
   assert.equal(situacaoDoValor('120', '70 a 99'), 'acima');
   assert.equal(situacaoDoValor('120', ''), null);
   assert.equal(situacaoDoValor('reagente', '70 a 99'), null);
+});
+
+test('números aparecem no formato brasileiro', () => {
+  assert.equal(formatarNumeros('14.2'), '14,2');
+  assert.equal(formatarNumeros(245000), '245.000');
+  assert.equal(formatarNumeros('6800'), '6.800');
+  assert.equal(formatarNumeros('0.9'), '0,9');
+  assert.equal(formatarNumeros('12 - 17.5'), '12 - 17,5');
+  assert.equal(formatarNumeros('150000 - 450000'), '150.000 - 450.000');
+  assert.equal(formatarNumeros('1234.50'), '1.234,50');
+  assert.equal(formatarNumeros('0,7 a 1,3'), '0,7 a 1,3');
+  assert.equal(formatarNumeros('140'), '140');
+  assert.equal(formatarNumeros('Negativo'), 'Negativo');
+  assert.equal(formatarNumeros(undefined), '');
 });
