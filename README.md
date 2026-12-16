@@ -68,7 +68,7 @@ Detalhes em [docs/SEGURANCA-BANCO.md](docs/SEGURANCA-BANCO.md).
 - [x] Leitura de PDF confiável, com conferência humana
 - [x] Login de verdade para o laboratório
 - [x] Código secreto do paciente e PDFs privados
-- [x] Nova versão do app para Android ([v2.0.0](https://github.com/pedrorodrigues48/medcloud-pet-saude-digital-ufsm/releases/latest))
+- [x] Nova versão do app para Android ([v2.1.0](https://github.com/pedrorodrigues48/medcloud-pet-saude-digital-ufsm/releases/latest))
 - [ ] **QR code para o médico** ver os exames do paciente na consulta
 - [ ] Testes com laudos reais (anonimizados)
 
