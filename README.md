@@ -1,10 +1,10 @@
 <div align="center">
 
-# 🩺 MedCloud
+# 🩺 ExameComigo
 
 **O laboratório envia o laudo. O paciente recebe seus exames no celular, organizados e com segurança.**
 
-Projeto do **PET Saúde Digital — UFSM**
+Um projeto **PET-Saúde Digital UFSM**
 
 [![CI](https://github.com/pedrorodrigues48/medcloud-pet-saude-digital-ufsm/actions/workflows/ci.yml/badge.svg)](https://github.com/pedrorodrigues48/medcloud-pet-saude-digital-ufsm/actions/workflows/ci.yml)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
@@ -18,7 +18,7 @@ Projeto do **PET Saúde Digital — UFSM**
 
 ## 💡 A ideia
 
-Hoje o paciente recebe o resultado de exame em papel ou num PDF perdido no e-mail. O MedCloud junta tudo
+Hoje o paciente recebe o resultado de exame em papel ou num PDF perdido no e-mail. O ExameComigo junta tudo
 num só lugar:
 
 - **No laboratório:** a equipe envia o PDF do laudo pelo portal. O sistema lê os valores (glicose,

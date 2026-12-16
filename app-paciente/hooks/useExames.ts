@@ -30,7 +30,7 @@ async function avisarNovosResultados(quantos: number) {
     await Notifications.scheduleNotificationAsync({
       content: {
         // Texto genérico: a notificação aparece na tela bloqueada e não deve revelar o tipo de exame.
-        title: 'MedCloud',
+        title: 'ExameComigo',
         body: quantos === 1 ? 'Você tem um novo resultado.' : `Você tem ${quantos} novos resultados.`,
         sound: true,
       },
