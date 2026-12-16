@@ -176,6 +176,20 @@ h2 {
     color: var(--verde-luz);
 }
 
+/* Na arte do login a marca usa o ícone do app e fica maior. */
+.marca-clara {
+    font-size: 28px;
+    letter-spacing: -0.02em;
+    line-height: 1;
+}
+
+.marca-clara .logo-app {
+    width: 42px;
+    height: 56px;
+    margin-right: 14px;
+    vertical-align: middle;
+}
+
 .arte-exames {
     display: block;
     width: 100%;
@@ -220,6 +234,16 @@ h2 {
     .acesso-arte {
         gap: 18px;
         padding: 20px;
+    }
+
+    .marca-clara {
+        font-size: 22px;
+    }
+
+    .marca-clara .logo-app {
+        width: 32px;
+        height: 43px;
+        margin-right: 10px;
     }
 
     .arte-exames {
