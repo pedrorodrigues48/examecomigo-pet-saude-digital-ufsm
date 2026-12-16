@@ -162,6 +162,17 @@ function enderecoPacs(d) {
     }
 }
 
+// Mesma regra de app-paciente/lib/referencia.ts (formatarNumeros): "14.2" vira "14,2" e
+// "245000" vira "245.000". Só muda a escrita; as casas decimais ficam como vieram.
+function formatarNumeros(texto) {
+    if (texto === null || texto === undefined) return '';
+    return String(texto).replace(/\d+(?:[.,]\d+)?/g, (numero) => {
+        const [inteiro, decimal] = numero.split(/[.,]/);
+        const comMilhar = inteiro.length > 3 ? inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : inteiro;
+        return decimal === undefined ? comMilhar : `${comMilhar},${decimal}`;
+    });
+}
+
 function cartaoExame(exame) {
     const item = criar('li', 'exame');
     const topo = criar('div', 'exame-topo');
@@ -182,8 +193,8 @@ function cartaoExame(exame) {
             const linha = criar('tr');
             linha.append(
                 criar('td', '', d.nome),
-                criar('td', 'valor', `${d.valor ?? ''}${d.uni ? ` ${d.uni}` : ''}`),
-                criar('td', '', d.ref || ''),
+                criar('td', 'valor', `${formatarNumeros(d.valor)}${d.uni ? ` ${d.uni}` : ''}`),
+                criar('td', '', formatarNumeros(d.ref)),
             );
             tabela.tBodies[0].append(linha);
         }

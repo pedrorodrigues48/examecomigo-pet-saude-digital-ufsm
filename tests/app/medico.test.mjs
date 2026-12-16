@@ -20,8 +20,8 @@ const contexto = vm.createContext({
     document: { addEventListener() {} },
     window: {},
 });
-vm.runInContext(`${codigoFonte}\nthis.medico = { normalizarCodigo, codigoDoTexto, derivar, decifrar };`, contexto);
-const { normalizarCodigo, codigoDoTexto, derivar, decifrar } = contexto.medico;
+vm.runInContext(`${codigoFonte}\nthis.medico = { normalizarCodigo, codigoDoTexto, derivar, decifrar, formatarNumeros };`, contexto);
+const { normalizarCodigo, codigoDoTexto, derivar, decifrar, formatarNumeros } = contexto.medico;
 
 test('aceita o código do QR (endereço com #) ou digitado', () => {
     assert.equal(codigoDoTexto('https://portal.exemplo/medico.html#0000111122223333'), '0000111122223333');
@@ -49,4 +49,11 @@ test('código errado ou pacote alterado não abre', async () => {
     alterado[20] ^= 1;
     await assert.rejects(decifrar(alterado, (await derivar('0000111122223333')).chave));
     await assert.rejects(decifrar(pacote.subarray(0, 10), (await derivar('0000111122223333')).chave));
+});
+
+test('a página do médico mostra os números como o app', async () => {
+    const { formatarNumeros: doApp } = await import('../../app-paciente/lib/referencia.ts');
+    for (const texto of ['14.2', '245000', '0.7 - 1.3', '150000 - 450000', '1234.50', 'Negativo', undefined]) {
+        assert.equal(formatarNumeros(texto), doApp(texto));
+    }
 });

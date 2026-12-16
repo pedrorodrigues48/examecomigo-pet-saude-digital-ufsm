@@ -38,3 +38,18 @@ export const TEXTO_SITUACAO: Record<Situacao, string> = {
   dentro: 'Dentro da referência',
   acima: 'Acima da referência',
 };
+
+/**
+ * Mostra os números de um valor ou de uma faixa no jeito brasileiro: "14.2" vira "14,2",
+ * "245000" vira "245.000" e "0.7 - 1.3" vira "0,7 - 1,3". Só muda a escrita, nunca o número:
+ * as casas decimais ficam como o laboratório mandou. Texto sem número ("Negativo") fica igual.
+ * O portal grava com ponto decimal e sem milhar, então um ponto aqui é sempre decimal.
+ */
+export function formatarNumeros(texto: unknown): string {
+  if (texto === null || texto === undefined) return '';
+  return String(texto).replace(/\d+(?:[.,]\d+)?/g, (numero) => {
+    const [inteiro, decimal] = numero.split(/[.,]/);
+    const comMilhar = inteiro.length > 3 ? inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : inteiro;
+    return decimal === undefined ? comMilhar : `${comMilhar},${decimal}`;
+  });
+}
