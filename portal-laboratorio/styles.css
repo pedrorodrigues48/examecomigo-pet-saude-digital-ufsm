@@ -193,9 +193,16 @@ h2 {
 .arte-exames {
     display: block;
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
     height: auto;
     margin-top: auto;
+}
+
+/* Desenho e frase ficam no meio do painel; marca e rodapé seguem nos cantos. */
+.arte-exames,
+.arte-texto {
+    align-self: center;
+    width: min(100%, 440px);
 }
 
 .arte-texto h2 {
@@ -244,6 +251,11 @@ h2 {
         width: 32px;
         height: 43px;
         margin-right: 10px;
+    }
+
+    .arte-exames,
+    .arte-texto {
+        align-self: flex-start;
     }
 
     .arte-exames {
