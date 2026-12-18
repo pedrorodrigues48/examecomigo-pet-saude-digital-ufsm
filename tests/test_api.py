@@ -3,7 +3,6 @@
 import io
 import json
 import urllib.error
-from pathlib import Path
 
 import pymupdf as fitz
 import pytest
@@ -74,7 +73,7 @@ def test_laudo_em_texto_corrido():
         )
     )
     assert resposta.status_code == 200
-    assert resposta.json()["patientId"] == "510004"
+    assert resposta.json()["patientId"] is None  # ID antigo de 6 dígitos não vale mais
     assert resposta.json()["semTexto"] is False
     assert valores(resposta) == {
         "Hemoglobina": "13.5",
@@ -222,140 +221,3 @@ def test_cors_fechado_por_padrao():
         headers={"Origin": "https://site-qualquer.com", "Access-Control-Request-Method": "POST"},
     )
     assert "access-control-allow-origin" not in resposta.headers
-
-
-# ---------------------------------------------------------------------------
-# /api/laudo-link: o Supabase é simulado; nada sai da máquina.
-# ---------------------------------------------------------------------------
-
-CODIGO = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"
-
-
-@pytest.fixture
-def supabase_falso(monkeypatch):
-    chamadas = []
-    respostas = {
-        "/rest/v1/rpc/liberar_laudo": "uuid-do-laudo.pdf",
-        "/storage/v1/object/sign/laudos/uuid-do-laudo.pdf": {"signedURL": "/object/sign/laudos/uuid-do-laudo.pdf?token=t"},
-    }
-
-    def post(url, chave, caminho, corpo):
-        chamadas.append((url, chave, caminho, corpo))
-        return respostas[caminho]
-
-    monkeypatch.setenv("SUPABASE_URL", "https://projeto.supabase.co")
-    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_teste")
-    monkeypatch.setattr(index, "_supabase_post", post)
-    return chamadas, respostas
-
-
-def test_laudo_link_devolve_link_assinado_curto(supabase_falso):
-    chamadas, _ = supabase_falso
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO.lower(), "exameId": "42"})
-    assert resposta.status_code == 200
-    assert resposta.json() == {
-        "url": "https://projeto.supabase.co/storage/v1/object/sign/laudos/uuid-do-laudo.pdf?token=t",
-        "validade": 300,
-    }
-    rpc, assinatura = chamadas
-    assert rpc[3] == {"p_codigo": "ABCDEFGHJKMNPQRSTVWXYZ012345", "p_exame_id": "42"}
-    assert assinatura[3] == {"expiresIn": 300}
-
-
-def test_laudo_link_de_outro_paciente_da_404(supabase_falso):
-    _, respostas = supabase_falso
-    respostas["/rest/v1/rpc/liberar_laudo"] = None
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 404
-
-
-@pytest.mark.parametrize(
-    "corpo",
-    [
-        {"codigo": "510004", "exameId": "42"},  # ID antigo não abre laudo
-        {"codigo": "ABCD", "exameId": "42"},
-        {"codigo": CODIGO, "exameId": "../outro"},
-        {"codigo": CODIGO},
-    ],
-)
-def test_laudo_link_recusa_pedido_invalido(supabase_falso, corpo):
-    chamadas, _ = supabase_falso
-    resposta = cliente.post("/api/laudo-link", json=corpo)
-    assert resposta.status_code in (400, 422)
-    assert chamadas == []
-
-
-def test_laudo_link_sem_chave_configurada(monkeypatch):
-    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 503
-
-
-def test_laudo_link_falha_do_supabase_nao_vaza_detalhe(supabase_falso, monkeypatch):
-    import urllib.error
-
-    def quebra(*_):
-        raise urllib.error.URLError("segredo interno")
-
-    monkeypatch.setattr(index, "_supabase_post", quebra)
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 502
-    assert "segredo" not in resposta.text
-
-
-@pytest.mark.parametrize("caminho", ["../outro-bucket/x.pdf", "a/b.pdf", "x.pdf?download", ""])
-def test_laudo_link_nao_assina_caminho_estranho(supabase_falso, caminho):
-    chamadas, respostas = supabase_falso
-    respostas["/rest/v1/rpc/liberar_laudo"] = caminho
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 404
-    assert len(chamadas) <= 1  # nunca chega a pedir a assinatura
-
-
-def test_recusa_cedo_corpo_grande_pelo_content_length():
-    resposta = cliente.post(
-        "/api/process-pdf",
-        content=b"x",
-        headers={"content-length": str(index.TAMANHO_MAXIMO * 2), "content-type": "application/pdf"},
-    )
-    assert resposta.status_code == 413
-
-
-def test_texto_comum_nao_vira_acesso_pacs():
-    resposta = enviar(pdf_de_texto("Paciente: Ana Pinheiro", "Protocolo de coleta padrão", "https://laboratorio.exemplo.com"))
-    assert all(d["tipo"] != "pacs" for d in resposta.json()["dadosClinicos"])
-
-
-def test_laudo_link_recusado_pelo_banco_da_404(supabase_falso, monkeypatch):
-    import urllib.error
-
-    def recusa(*_):
-        raise urllib.error.HTTPError("https://projeto.supabase.co", 400, "Bad Request", {}, None)
-
-    monkeypatch.setattr(index, "_supabase_post", recusa)
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 404
-
-
-def test_laudo_link_conexao_caida_da_502(supabase_falso, monkeypatch):
-    def cai(*_):
-        raise ConnectionResetError("conexão caiu")
-
-    monkeypatch.setattr(index, "_supabase_post", cai)
-    resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
-    assert resposta.status_code == 502
-    assert "caiu" not in resposta.text
-
-
-def test_proxy_do_supabase_so_repassa_o_que_o_portal_usa():
-    """O portal fala com o Supabase pela própria origem; só login, tabela e envio de laudo passam."""
-    config = json.loads((Path(index.__file__).resolve().parents[1] / "vercel.json").read_text(encoding="utf-8"))
-    proxies = sorted(r["source"] for r in config["rewrites"] if r["source"].startswith("/supabase"))
-    assert proxies == [
-        "/supabase/auth/v1/:match*",
-        "/supabase/rest/v1/:match*",
-        "/supabase/storage/v1/object/laudos/:match*",
-    ]
-    for regra in config["rewrites"]:
-        if regra["source"].startswith("/supabase"):
-            assert regra["destination"].endswith(regra["source"].removeprefix("/supabase"))

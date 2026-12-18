@@ -9,7 +9,7 @@ def ler(*linhas: str) -> dict[str, str]:
     return {item["nome"]: item["valor"] for item in extrair_exames(list(linhas))}
 
 
-# --- Casos que já deram errado em produção (docs/AUDITORIA.md, V1 a V11) ---
+# --- Casos que já deram errado em produção (V1 a V11) ---
 
 
 def test_v1_nao_pega_valor_de_referencia():
@@ -77,11 +77,10 @@ def test_v10_ferro_serico():
 
 
 def test_v11_id_do_paciente_exige_rotulo():
-    assert extrair_id_paciente(["ID do Paciente: 510004"]) == "510004"
-    assert extrair_id_paciente(["Código do Paciente 123456"]) == "123456"
-    assert extrair_id_paciente(["Prontuário nº 7654321"]) == "7654321"
+    # O ID antigo de 6 dígitos não vale mais: só o código de 28 caracteres.
+    assert extrair_id_paciente(["ID do Paciente: 510004"]) is None
     assert extrair_id_paciente(["Paciente: MARIA 12345678900", "Registro ANVISA 123456"]) is None
-    assert extrair_id_paciente(["ID do Paciente: 123456789012"]) is None
+    assert extrair_id_paciente(["ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345"]) is None
 
 
 def test_codigo_novo_do_paciente():
