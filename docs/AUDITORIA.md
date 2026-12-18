@@ -106,12 +106,44 @@ resto depende de decisão da equipe ou de alguém com acesso ao painel do Supaba
 
 | ID | Prioridade | O que fazer | Quem |
 | --- | --- | --- | --- |
-| R14 | P0 | Rodar `supabase/fase2_2_fechar.sql`: até lá, exames com ID antigo de 6 dígitos podem ser lidos por qualquer pessoa (e os PDFs antigos são públicos) | Supabase |
 | R15 | P0 | Cadastro aberto no Supabase (**Allow new users to sign up** ligado): qualquer pessoa cria conta e envia exame. Decisão de 08/12/2026: o cadastro fica aberto, para pacientes. Só conta marcada como laboratório envia exame (`supabase/fase3_1_papel_laboratorio.sql`, ver `docs/SEGURANCA-BANCO.md`, fase 3). Enquanto esse SQL não rodar, qualquer conta logada envia exame: o cadastro fica desligado até lá | Equipe |
 | R16 | P1 | Aviso de privacidade (LGPD) no app e no portal: quem é o controlador, finalidade, onde os dados ficam (EUA), por quanto tempo, direitos do titular e contato | Equipe + orientação |
 | R17 | P1 | Banco em `us-east-1` (EUA). Para dado sensível, o ideal é `sa-east-1` (São Paulo); exige projeto novo e migração | Equipe |
-| R18 | P1 | API de leitura (`/api/process-pdf`) sem login e sem limite de requisições. Login quebraria o botão "Ler valores do PDF" do app; o mais simples é um limite no Vercel Firewall | Vercel |
 | R19 | P1 | O sinal `<`/`>` (ex.: "PCR < 0,5") se perde: o banco descarta o campo `operador`. Exige mudar `medcloud.sem_senha_pacs` | Supabase |
 | R20 | P2 | Botão "Ler valores do PDF" no app grava valores sem conferência do laboratório. Remover, ou marcar "não conferido" | Equipe |
-| R22 | P2 | Proxy `/supabase/*` na Vercel junta todos os usuários num IP só (limite de login por IP vira um só) | Equipe |
+| R22 | P2 | Proxy `/supabase/*` na Vercel junta todos os usuários num IP só (limite de login por IP vira um só). Desde 18/12 o proxy só repassa login, tabela e envio de laudo (R31); o IP único continua | Equipe |
 | R23 | P2 | Bordas dos campos com contraste abaixo de 3:1 (`--borda-campo`); corrigir escurece um pouco o visual | Equipe |
+
+### Resolvido depois
+
+| ID | O que foi feito | Quando |
+| --- | --- | --- |
+| R14 | `supabase/fase2_2_fechar.sql` rodado em produção: a tabela `exames` e o bucket `laudos` fecharam para visitantes (conferido) | 17/12/2026 |
+| R18 | A leitura do PDF (`/api/process-pdf` e `/api/parse-pdf`) exige login (laboratório ou paciente). O app manda o login; sem conta, o botão "Ler valores do PDF" pede para entrar (R26) | 18/12/2026 |
+
+## Revisão de segurança de 18/12/2026
+
+Depois de fechar o banco (R14), nova passada de segurança no repositório inteiro: regras do banco,
+API, portal, app e workflows. Nada crítico no estado em produção. O que foi corrigido:
+
+| ID | Gravidade | Problema | Correção |
+| --- | --- | --- | --- |
+| R25 | Alta | `fase1_desfazer.sql`, `fase2_desfazer.sql` e `fase3_1_desfazer.sql` reabriam o banco (envio de exame por qualquer conta, bucket público) se rodados por engano com pacientes cadastrados | Cada um recusa rodar quando o banco já está numa fase posterior, sem mudar nada |
+| R26 | Média | Leitura do PDF aberta para qualquer pessoa, sem limite: gasta CPU da Vercel | Exige login (ver R18). O portal e o app mandam o login |
+| R27 | Média | Backup semanal guardado como *artifact* de um repositório público (cifrado, mas qualquer conta do GitHub baixava) | Vai para o bucket privado `backups` do Supabase; ficam as 5 últimas semanas. Conexão com `sslmode=require` |
+| R28 | Média | Login apagado pelo painel do Supabase (fora do "apagar minha conta") deixava o código livre para ser ligado de novo e os exames sem prazo | `fase3_3`: gatilho aposenta o código quando a conta some |
+| R29 | Baixa | Faltando a linha `exige_codigo_novo` em `medcloud.config`, o banco voltava a aceitar o ID antigo | `fase3_3`: sem configuração, exige o código novo |
+| R30 | Baixa | `sem_senha_pacs` só limpava lista; um objeto com senha do PACS passava | `fase3_3`: limpa objeto também; outro formato vira nulo |
+| R31 | Baixa | Proxy `/supabase/*` repassava o projeto Supabase inteiro pela origem do portal | Só `auth/v1`, `rest/v1` e envio para `storage/v1/object/laudos` |
+| R32 | Baixa | `public.exames`: visitante e conta logada mantinham `update`, `delete` e `truncate` (só o RLS barrava) | `fase3_3`: só `insert` para conta logada (o RLS deixa só o laboratório) |
+| R33 | Baixa | Na API, chamada ao Supabase sem login usava a chave secreta por omissão | O login virou parâmetro obrigatório: `jwt=` do paciente ou `jwt=COMO_SERVIDOR`, explícito |
+| R34 | Baixa | `ORIGEM_SECRET` caía na chave secreta quando faltava; fora da Vercel, o IP vinha de cabeçalho que o cliente escreve | `ORIGEM_SECRET` obrigatório (32+ caracteres, senão 503). Cabeçalhos de IP só valem na Vercel |
+| R35 | Baixa | App aceitava `EXPO_PUBLIC_API_URL` com `http://` (o login iria sem criptografia) | Só `https://` (ou `localhost` em desenvolvimento) |
+
+Ficou de fora, de propósito:
+
+| ID | O que | Por quê |
+| --- | --- | --- |
+| R36 | Quem souber o código de um paciente **sem conta** (app 2.0.0) pode ligá-lo à própria conta e confirmar (apagar) os exames pendentes antes do dono | Risco aceito até o app 2.0.0 sair de uso: o código tem 140 bits e já dá leitura sozinho. Ver [SEGURANCA-BANCO.md](SEGURANCA-BANCO.md) |
+| R37 | MFA na conta do laboratório, `style-src 'unsafe-inline'` na CSP, lock com hash das dependências Python | Trabalho maior que o ganho agora |
+| R38 | Política de senha do Supabase Auth (mínimo 10, proteção contra senha vazada) e conferir "Allow anonymous sign-ins" desligado | Só pelo painel do Supabase |
