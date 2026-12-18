@@ -1,145 +1,45 @@
 # Segurança do banco (Supabase)
 
-Itens S1 a S5 da [auditoria](AUDITORIA.md).
+Como os dados ficam protegidos hoje e o que ainda falta. Os dados são de saúde (LGPD, dado sensível).
 
-## Como está (lido no painel em 01/12/2026)
+## Como funciona
 
-- Projeto `wkmbkipygdjinlezlftt`, plano grátis, região **us-east-1 (EUA)**, sem backups.
-- Tabela `exames` (7 colunas, quase vazia), RLS ligado, com 2 regras de INSERT e 2 de SELECT para `anon`.
-- Bucket `laudos` **público**, sem limite de tamanho nem de tipo.
-- 6 regras no armazenamento para qualquer pessoa: ler, enviar, **alterar e apagar** PDFs.
-- O projeto já pausou uma vez por falta de uso. O workflow `manter-supabase-ativo.yml` evita isso.
+- **Projeto** `wkmbkipygdjinlezlftt`, plano grátis, região us-east-1 (EUA). O workflow
+  `manter-supabase-ativo.yml` evita que o projeto pause por falta de uso.
+- **Laboratório.** Só conta marcada como laboratório (`app_metadata.papel = 'laboratorio'`) envia exame e
+  PDF. O portal recusa entrar com outra conta. Conta nova do laboratório: convidar em
+  **Authentication > Users > Invite** e rodar `fase3_1_papel_laboratorio.sql` com o e-mail dela.
+- **Paciente.** Entra no app com e-mail e senha. A conta fica ligada a um código secreto de 28
+  caracteres (140 bits), que o laboratório usa para enviar exames. O banco guarda o SHA-256 do código
+  em `exames`; o código em texto fica só em `contas_paciente`, que só o dono lê.
+- **O servidor não guarda exames, só os segura em trânsito.** O app baixa o exame, salva no celular e
+  confirma; aí a linha e o PDF são apagados. O que ninguém confirmar some em 30 dias (cron diário).
+- **PDFs.** Bucket `laudos` privado, nomes aleatórios (UUID). O app pede à API um link de 5 minutos;
+  quem confere o dono é o banco.
+- **Tabela `exames`.** Visitante não tem acesso nenhum; conta logada só insere (o RLS deixa só o
+  laboratório). O paciente lê pelas funções `meus_exames_pendentes` e `confirmar_recebimento`.
+- **PACS.** Usuário e senha nunca são gravados; só o endereço do visualizador (https).
+- **Chave secreta** (`sb_secret_...`) só nas variáveis da Vercel. O app e o portal usam a chave
+  publicável, que é pública de propósito.
+- **Apagar a conta** apaga tudo do paciente no servidor e o login.
 
-## Fase 1: só o laboratório envia (não quebra o app)
+## Arquivos SQL
 
-Ordem (importa: aplicar o SQL antes do login faria o portal parar de enviar):
+Aplicados em produção, nesta ordem. Cada um tem um `_desfazer`; os que reabririam o banco se recusam a
+rodar quando já há uma fase posterior. Testes: `bash supabase/testes/rodar.sh` (também no CI).
 
-1. **Authentication > URL Configuration**: colocar `https://med-cloud-pet-saude-digital-ufsm.vercel.app`
-   em *Site URL*. É para onde o link do convite e do "esqueci minha senha" leva.
-2. **Authentication > Users > Invite user**: convidar o e-mail de cada pessoa do laboratório. A pessoa
-   recebe um link, cria a própria senha e entra.
-3. Publicar o portal com login de verdade (Supabase Auth). Conferir que dá para entrar e enviar.
-4. Salvar as definições atuais das regras e rodar
-   [`supabase/fase1_so_laboratorio_envia.sql`](../supabase/fase1_so_laboratorio_envia.sql).
-   Se algo quebrar: [`supabase/fase1_desfazer.sql`](../supabase/fase1_desfazer.sql).
+| Arquivo | O que faz |
+| --- | --- |
+| `fase1_so_laboratorio_envia.sql` | Só conta logada envia exame e PDF |
+| `fase2_1_preparar.sql` / `fase2_2_fechar.sql` | Código secreto do paciente, bucket privado, fim da leitura pública |
+| `fase3_1_papel_laboratorio.sql` | Só conta de laboratório envia |
+| `fase3_2_contas_e_compartilhamento.sql` | Conta do paciente, caixa de exames, compartilhamento com o médico |
+| `fase3_3_ajustes_de_seguranca.sql` | Ajustes da revisão de 17/12/2026 e bucket `backups` |
+| `fase3_4_fim_do_app_antigo.sql` | Tira a leitura pelo código sem login (app 2.0.0) e o ID antigo de 6 dígitos. **Ainda não aplicado** |
 
-Resultado: resolve S2, S3 e S10. Ninguém de fora envia exame falso nem apaga ou troca PDF.
+Rodar no SQL Editor do Supabase. Cada arquivo roda numa transação e pode rodar mais de uma vez.
 
-## Fase 2: paciente só vê o que é dele (mexe no app)
-
-Resolve S1 (leitura de exames de qualquer paciente), S4 (laudo com link público para sempre) e
-S5 (senha do PACS no banco). Exige o app novo (versão 2.0.0).
-
-### Como funciona
-
-- **Código do paciente.** O app gera um código secreto de 28 caracteres (base32 Crockford, 140 bits),
-  guardado no armazenamento seguro do celular e mostrado como texto e QR code. O laboratório lê o QR
-  com o leitor de código de barras (ele "digita" no campo), digita o código ou deixa a API achar
-  `Código do paciente: XXXX-...` no PDF. O banco **não guarda o código**: um gatilho troca o que o
-  laboratório envia em `paciente_id` pelo SHA-256 (`paciente_hash`).
-- **Leitura.** Ninguém lê a tabela `exames` com a chave publicável. O app chama
-  `exames_do_paciente(codigo)`, que devolve só as linhas daquele código (código errado: lista vazia).
-- **PDFs.** Bucket `laudos` privado, PDFs com nome aleatório (UUID). O app pede a
-  `POST /api/laudo-link` (API do portal, na Vercel) um link assinado de 5 minutos. A API usa a chave
-  secreta, que fica **só** nas variáveis de ambiente da Vercel: chama `liberar_laudo(codigo, exame_id)`
-  (só a chave secreta pode), que confere o dono e registra o acesso em `medcloud.acessos_laudo`.
-  Não existe regra de leitura do storage para `anon`: não dá para listar o bucket.
-- **PACS.** A API não devolve mais usuário e senha, o portal grava só o endereço do visualizador e o
-  gatilho apaga usuário/senha de qualquer exame que chegar. O app avisa que o login está no PDF.
-- **Defesas no banco.** `dados_estruturados` guarda só os campos conhecidos (`tipo`, `nome`, `valor`,
-  `uni`, `ref` e `url` com https). Exame de código novo só aceita PDF com caminho UUID do portal
-  (ninguém aponta o próprio exame para o laudo de outra pessoa). A API só assina nome de arquivo simples.
-- **Apagar no app** só remove do celular (o exame continua no laboratório), e o app diz isso.
-- **IDs antigos (6 dígitos).** O app novo guarda o ID antigo e a lista de exames que já tinha, e
-  baixa para o celular os PDFs antigos enquanto o bucket ainda é público. Para religar no servidor os
-  exames de um ID antigo a um código novo (o paciente mostra os dois no app), o administrador roda no
-  SQL Editor: `select medcloud.religar_paciente_legado('510004', 'XXXX-XXXX-...');`.
-  Não existe função pública para isso, de propósito (seria um jeito de testar todos os IDs de 6 dígitos).
-
-### Ordem para aplicar
-
-| # | Passo | O que quebra |
-| --- | --- | --- |
-| 0 | Até terminar a fase 3 passo 1 (abaixo), deixar *Allow new users to sign up* **desligado** em **Authentication > Providers > Email**: antes dela, quem está logado é tratado como laboratório. | Nada. |
-| 1 | Rodar [`supabase/fase2_1_preparar.sql`](../supabase/fase2_1_preparar.sql). | Nada para o app antigo: ele continua lendo as linhas de ID antigo e abrindo os links públicos. Exames enviados para código novo já ficam escondidos da leitura pública, ninguém mais lista o bucket e usuário/senha do PACS dos exames antigos são apagados. O banco passa a recusar `paciente_id` que não seja código novo nem ID de 6 dígitos. |
-| 2 | Na Vercel, criar `SUPABASE_SECRET_KEY` (chave secreta `sb_secret_...` do projeto; nunca no repositório nem no app) e publicar o portal novo (merge deste PR). Testar `POST /api/laudo-link` (sem a chave ela responde 503). | Nada. O portal aceita o código novo e, durante a transição, ainda o ID antigo (com aviso). |
-| 3 | Gerar e distribuir o APK 2.0.0 (EAS) e trocar o link de download do portal. Pacientes atualizam. | Nada. O app novo funciona com o bucket público ou privado. |
-| 4 | Depois que os pacientes atualizarem (sugestão: 2 a 4 semanas), rodar [`supabase/fase2_2_fechar.sql`](../supabase/fase2_2_fechar.sql). | **O app antigo para de ver exames e de abrir PDFs que não tinha baixado.** O banco recusa exame para ID antigo (o portal mostra "peça ao paciente para atualizar o app"). |
-
-Se algo der errado depois do passo 4: [`supabase/fase2_desfazer.sql`](../supabase/fase2_desfazer.sql)
-(parte A volta ao estado do passo 1; a parte B, comentada, desfaz também o passo 1).
-Usuário/senha do PACS apagados não voltam, de propósito.
-
-Os três arquivos foram testados num Postgres local que imita o Supabase (papéis `anon`,
-`authenticated`, `service_role`, schema `storage`), com `paciente_id` em `text`, `varchar` e `bigint`
-e `dados_estruturados` em `json` e `jsonb`, incluindo aplicar duas vezes e desfazer.
-
-## Fase 3: contas de paciente e QR code do médico
-
-Decisão de 08/12/2026, com o idealizador do projeto: o paciente cria a própria conta no app e
-os exames são dele. Os exames chegam pelo laboratório (portal) e pelo próprio paciente (anexando
-PDFs que já tem). O médico vê os exames de um paciente por QR code ou código.
-
-### Passo 1: separar a conta do laboratório
-
-Antes de abrir o cadastro para pacientes, o banco precisa saber quem é laboratório. Hoje basta
-estar logado para enviar exame.
-
-| # | Passo | O que quebra |
-| --- | --- | --- |
-Pré-requisito: fase 1 aplicada (o SQL confere e para se sobrar regra de escrita aberta).
-*Allow new users to sign up* fica **desligado** até o passo 4.
-
-| # | Passo | O que quebra |
-| --- | --- | --- |
-| 1 | Trocar o e-mail de exemplo em [`supabase/fase3_1_papel_laboratorio.sql`](../supabase/fase3_1_papel_laboratorio.sql) pelos e-mails do laboratório e rodar no SQL Editor. | Nada para o laboratório (o portal antigo continua enviando depois de sair e entrar). Conta sem a marca não envia mais exame nem PDF. |
-| 2 | Publicar o portal novo (merge do PR). Ele recusa entrar com conta que não é do laboratório. | Nada. Quem está logado sai e entra de novo. |
-| 3 | Testar com uma conta de paciente de teste (criada pelo painel): entrar no portal deve ser recusado, e enviar exame ou PDF por fora dá erro de RLS. | Nada. |
-| 4 | Só depois disso: ligar *Allow new users to sign up*. | Nada. |
-
-Para desfazer: desligar o cadastro e rodar [`supabase/fase3_1_desfazer.sql`](../supabase/fase3_1_desfazer.sql).
-Conta nova do laboratório: convidar em **Authentication > Users > Invite** e rodar de novo o
-passo 1 com o e-mail dela. Tirar alguém do laboratório: apagar a marca e sair a conta em
-**Authentication > Users** (o login já emitido vale até expirar, 1 hora).
-
-### Passo 2: conta do paciente, caixa de exames e compartilhamento
-
-[`supabase/fase3_2_contas_e_compartilhamento.sql`](../supabase/fase3_2_contas_e_compartilhamento.sql)
-(desfazer: [`supabase/fase3_2_desfazer.sql`](../supabase/fase3_2_desfazer.sql)). Só acrescenta: o app
-2.0.0 continua igual.
-
-**O servidor não guarda exames, só os segura em trânsito.**
-
-- **Conta -> código** (`public.contas_paciente`). O paciente entra no app com e-mail e senha
-  (Supabase Auth); o código de 28 caracteres fica ligado à conta, e só o dono lê a linha (RLS).
-  Num celular novo, entrar na conta devolve o código. O código fica em texto, não cifrado: ele
-  precisa voltar para o celular novo, e cifrá-lo dentro do mesmo banco não protege de quem já lê o
-  banco (os exames pendentes estão ao lado). Quem lê o banco vê no máximo 30 dias de exames em
-  trânsito; `trocar_meu_codigo` troca um código vazado e leva os pendentes junto (o código velho
-  fica "aposentado": ninguém liga de novo). O que isso expõe a quem lê o banco (chave secreta,
-  SQL Editor, backup): a ligação e-mail -> código -> exames pendentes; entra no aviso de privacidade.
-- **Caixa.** O app logado lista `meus_exames_pendentes()`, baixa o PDF (API com o login do
-  paciente), salva no celular e chama `confirmar_recebimento`: a linha some e o PDF entra na
-  fila `medcloud.arquivos_para_apagar`, que a API apaga com a chave secreta. Exame de código
-  ligado a uma conta que ninguém confirmar some em 30 dias (`limpar_expirados`, cron diário da API).
-  Código sem conta (app 2.0.0, que lê do servidor e nunca confirma) só entra nesse limite quando
-  `medcloud.config` `limite_30_dias_sem_conta` for ligado, junto com o fim do app antigo.
-- **Compartilhamento com o médico** (30 minutos). O app cifra os exames escolhidos no celular
-  (AES-GCM) com uma chave tirada de um código curto que só o paciente mostra ao médico. O banco
-  guarda o SHA-256 do identificador de busca (tirado do mesmo código, nunca o código nem a chave),
-  o caminho do arquivo cifrado (bucket privado `compartilhamentos`) e a validade. No máximo 3
-  ativos e 20 por dia por conta; 50 leituras por compartilhamento; 20 tentativas erradas em
-  15 minutos bloqueiam a origem (hash do IP, guardado 1 dia). Criar, abrir e encerrar ficam em
-  `medcloud.eventos_compartilhamento` (180 dias), e o paciente vê o próprio histórico. Depois dos
-  30 minutos o banco não abre mais; a linha e o arquivo cifrado são apagados na limpeza seguinte
-  (cron diário, e também quando alguém cria um compartilhamento).
-- **Apagar a conta** (`apagar_minha_conta`): apaga pendentes, compartilhamentos, histórico e a
-  ligação do código; a API apaga o login.
-
-Funções só da API (chave secreta): `abrir_compartilhamento`, `limpar_expirados`,
-`arquivos_para_apagar`, `arquivos_apagados`. Testes: `bash supabase/testes/rodar.sh` (também no CI).
-
-### API (Vercel)
+## API (Vercel)
 
 Rotas em `portal-laboratorio/api/_conta.py`. O paciente manda o próprio login (JWT); a API o repassa
 ao banco com a chave publicável, e **o banco** confere o dono. A chave secreta só assina links,
@@ -162,13 +62,7 @@ para o HMAC do IP; sem ela, a página do médico responde 503). Opcional: `SUPAB
 A leitura do PDF (`POST /api/process-pdf` e `/api/parse-pdf`) também exige login: qualquer conta
 logada (laboratório ou paciente), conferida no Supabase Auth. Visitante e conta anônima recebem 401.
 
-Quanto tempo um arquivo cifrado fica no storage: cada novo compartilhamento já vence e apaga os
-antigos (`limpar_expirados`); sem movimento, a limpeza diária apaga. Um envio atrasado (o link de
-envio vale 2 h) que chega depois de o compartilhamento sumir vira sobra e sai na limpeza seguinte.
-A função da API tem até 60 s (`maxDuration` no `vercel.json`); a limpeza para em 40 s e continua
-no dia seguinte.
-
-### Compartilhamento com o médico: formato e ameaças
+## Compartilhamento com o médico: formato e ameaças
 
 **Formato** (o app e a página do médico seguem exatamente isto):
 
@@ -193,31 +87,15 @@ no dia seguinte.
 | Médico guarda o que viu | Fora do alcance técnico: a página não salva nada e limpa a tela ao vencer, mas uma captura de tela sempre é possível. Fica no aviso de privacidade. |
 | Paciente sem conta, conta de laboratório, login anônimo | O banco recusa (`exige_paciente_logado`). |
 
-Depois que o app 2.0.0 sair de uso, um passo futuro fecha `exames_do_paciente(codigo)` para
-`anon`: o código vira só um endereço, e ler exame passa a exigir login.
+## Pendências
 
-**Risco aceito (até o app 2.0.0 sair de uso):** quem souber o código de um paciente que ainda não
-tem conta pode criar uma conta, ligar o código a ela (`vincular_codigo`) e confirmar (apagar do
-servidor) os exames pendentes antes do dono; o dono passa a receber `codigo_ja_vinculado`. Não dá
-para barrar sem quebrar o caminho normal: quem atualiza do 2.0.0 cria a conta justamente com exames
-pendentes. O que limita: o código tem 140 bits (não se adivinha), e quem o tem já lê os exames
-pelo app 2.0.0. O código só vaza se alguém o vir (QR fotografado, laboratório). O paciente que
-perceber pode avisar o laboratório para reenviar.
-
-### Passo 3: ajustes da revisão de segurança (18/12/2026)
-
-[`supabase/fase3_3_ajustes_de_seguranca.sql`](../supabase/fase3_3_ajustes_de_seguranca.sql)
-(desfazer: [`supabase/fase3_3_desfazer.sql`](../supabase/fase3_3_desfazer.sql)). Não muda nada
-para o app nem para o portal.
-
-- Login apagado pelo painel (ou qualquer outro jeito fora de "apagar minha conta"): o código vai
-  para os aposentados, então não volta a ser ligado e os exames dele entram no limite de 30 dias.
-- Sem a linha `exige_codigo_novo` em `medcloud.config`, vale o código novo (antes, voltava o ID antigo).
-- Usuário e senha do PACS saem também quando `dados_estruturados` chega como objeto.
-- `public.exames`: visitante sem nenhum acesso; conta logada só com `insert` (o RLS deixa só o laboratório).
-- Bucket privado `backups` para o backup semanal cifrado (ver [BACKUP-BANCO.md](BACKUP-BANCO.md)).
-
-**Scripts de desfazer travados.** `fase1_desfazer.sql`, `fase2_desfazer.sql` e
-`fase3_1_desfazer.sql` recusam rodar (sem mudar nada) quando o banco já está numa fase posterior:
-com pacientes cadastrados, eles reabririam o envio de exames ou deixariam laudos públicos.
-
+| O que | Quem |
+| --- | --- |
+| Aviso de privacidade (LGPD) no app e no portal: controlador, finalidade, onde os dados ficam, prazo, direitos e contato | Equipe |
+| Banco nos EUA. Para dado sensível o ideal é São Paulo (`sa-east-1`); exige projeto novo. O momento mais barato é antes de ter dado real | Equipe |
+| Apagar os exames e PDFs de teste antes de começar o uso real | Administrador |
+| Painel do Supabase: senha mínima de 8 caracteres ou mais, login anônimo desligado, chaves antigas (JWT) desligadas quando nada mais as usar | Administrador |
+| Verificação em 2 etapas nas contas do GitHub, Supabase, Vercel e Expo de quem administra | Cada pessoa |
+| Ligar o backup semanal ([BACKUP-BANCO.md](BACKUP-BANCO.md)) quando o app entrar em uso | Administrador |
+| O sinal `<`/`>` de um valor (ex.: "PCR < 0,5") se perde no banco | Código |
+| O proxy `/supabase/*` na Vercel junta todos os usuários do portal num IP só (limite de login por IP) | Código |

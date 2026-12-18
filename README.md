@@ -140,8 +140,7 @@ logo depois do nome do exame, e nunca se for data, valor de referência ou parte
 
 ### Documentos
 
-- [docs/AUDITORIA.md](docs/AUDITORIA.md): problemas encontrados e o que já foi resolvido
-- [docs/SEGURANCA-BANCO.md](docs/SEGURANCA-BANCO.md): segurança do banco, fase a fase
+- [docs/SEGURANCA-BANCO.md](docs/SEGURANCA-BANCO.md): como os dados ficam protegidos e o que falta
 - [docs/BACKUP-BANCO.md](docs/BACKUP-BANCO.md): backup semanal do banco
 
 ---

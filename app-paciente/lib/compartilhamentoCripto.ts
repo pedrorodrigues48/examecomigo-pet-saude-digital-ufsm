@@ -1,4 +1,4 @@
-// Cifra do compartilhamento com o médico. Formato em docs/SEGURANCA-BANCO.md (fase 3):
+// Cifra do compartilhamento com o médico. Formato em docs/SEGURANCA-BANCO.md:
 //
 //   código curto: 16 caracteres base32 Crockford (80 bits), mostrado como XXXX-XXXX-XXXX-XXXX;
 //   HKDF-SHA256(código, sal "medcloud-compartilhamento-v1"):

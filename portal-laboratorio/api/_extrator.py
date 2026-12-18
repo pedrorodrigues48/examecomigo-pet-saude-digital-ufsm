@@ -175,7 +175,6 @@ _UNIDADES_EQUIVALENTES: dict[str, tuple[str, ...]] = {
 _RESULTADO_ANTERIOR = re.compile(r"anterior|historico|evolutivo")
 
 _ROTULO_PACIENTE = r"(?:(?:id|c[oó]d(?:igo)?\.?)\s*(?:d[oa]\s*)?(?:paciente|medcloud|exame\s*comigo)|prontu[aá]rio)\s*(?:n[ºo°.]*)?\s*[:\-]?\s*"
-_ID_PACIENTE = re.compile(_ROTULO_PACIENTE + r"(\d{5,8})(?!\d)", re.IGNORECASE)
 # Código novo do app: 28 caracteres em base32 Crockford, impresso em grupos de 4 (XXXX-XXXX-...).
 _CODIGO_PACIENTE = re.compile(
     _ROTULO_PACIENTE + r"([0-9A-Za-z]{4}(?:[ \-]?[0-9A-Za-z]{4}){6})(?![0-9A-Za-z])", re.IGNORECASE
@@ -387,14 +386,11 @@ def normalizar_codigo(texto: str) -> str | None:
 
 
 def extrair_id_paciente(linhas: list[str]) -> str | None:
-    """Só aceita o código (ou o número antigo) quando vem com um rótulo claro de paciente."""
+    """Só aceita o código do paciente quando vem com um rótulo claro de paciente."""
     for linha in linhas:
         achado = _CODIGO_PACIENTE.search(linha)
         if achado and (codigo := normalizar_codigo(achado.group(1))):
             return codigo
-        achado = _ID_PACIENTE.search(linha)
-        if achado:
-            return achado.group(1)
     return None
 
 

@@ -14,7 +14,7 @@ import { supabase } from './supabase';
 
 // Compartilhar com o médico: o celular cifra os exames escolhidos com uma chave tirada de um
 // código curto aleatório e envia só o arquivo cifrado. O médico lê o QR (ou digita o código) e a
-// página dele decifra no navegador. Formato em docs/SEGURANCA-BANCO.md (fase 3).
+// página dele decifra no navegador. Formato em docs/SEGURANCA-BANCO.md.
 
 const LIMITE_PACOTE = 19 * 1024 * 1024; // o bucket aceita até 20 MB
 const TRINTA_MINUTOS = 30 * 60 * 1000;

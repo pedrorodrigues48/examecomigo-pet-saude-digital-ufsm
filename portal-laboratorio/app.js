@@ -327,7 +327,6 @@ const TAMANHO_MAXIMO_PDF = 4 * 1024 * 1024; // mesmo limite da API (a Vercel cor
 // ---------------------------------------------------------------------------
 
 const CODIGO_VALIDO = /^[0-9A-HJKMNP-TV-Z]{28}$/;
-const ID_ANTIGO = /^\d{5,10}$/;
 
 function normalizarCodigo(texto) {
     const limpo = String(texto || '').toUpperCase().replace(/[^0-9A-Z]/g, '')
@@ -339,15 +338,10 @@ function formatarCodigo(codigo) {
     return codigo.match(/.{1,4}/g).join('-');
 }
 
-function avisoIdAntigo(antigo) {
-    return antigo ? ' Atenção: ID antigo de 6 dígitos. Peça ao paciente para atualizar o app; logo esse ID deixa de valer.' : '';
-}
-
-// Devolve { codigo, antigo } ou { erro }.
+// Devolve { codigo } ou { erro }.
 function lerCodigoPaciente(texto) {
     const valor = String(texto || '').trim();
     if (!valor) return { codigo: '' };
-    if (ID_ANTIGO.test(valor)) return { codigo: valor, antigo: true };
     const codigo = normalizarCodigo(valor);
     if (!codigo) return { erro: 'Código do paciente inválido. Confira no app: são 28 letras e números.' };
     return { codigo };
@@ -535,7 +529,7 @@ function nomePadronizado(category) {
     return `Laudo ${category} ${hoje}.pdf`;
 }
 
-async function salvarExame({ patientId, antigo, category, file, payloadJSON }) {
+async function salvarExame({ patientId, category, file, payloadJSON }) {
     showStatus('Salvando o laudo…', 'loading');
 
     // Nome aleatório: ninguém adivinha o caminho de um laudo no bucket.
@@ -546,16 +540,12 @@ async function salvarExame({ patientId, antigo, category, file, payloadJSON }) {
     if (uploadError) throw new Error('Erro ao fazer upload: ' + uploadError.message);
 
     // O banco guarda só o caminho; o app do paciente pede um link assinado de 5 minutos.
-    // Transição: o app antigo (ID de 6 dígitos) ainda precisa da URL pública.
-    const urlLaudo = antigo
-        ? supabaseClient.storage.from('laudos').getPublicUrl(caminho).data.publicUrl
-        : caminho;
 
     const { error: dbError } = await supabaseClient
         .from('exames')
         .insert([{
             paciente_id: patientId,
-            url_laudo: urlLaudo,
+            url_laudo: caminho,
             categoria: category,
             // Nunca o nome original do arquivo: costuma trazer nome ou CPF do paciente.
             nome_arquivo: nomePadronizado(category),
@@ -563,7 +553,7 @@ async function salvarExame({ patientId, antigo, category, file, payloadJSON }) {
         }]);
     if (dbError) {
         if (/codigo_paciente_invalido/.test(dbError.message || '')) {
-            throw new Error('O banco não aceita mais o ID antigo de 6 dígitos. Peça ao paciente para atualizar o app e mostrar o código novo.');
+            throw new Error('Código do paciente inválido. Confira no app: são 28 letras e números.');
         }
         throw new Error('Erro ao salvar o exame: ' + (dbError.message || 'tente de novo.'));
     }
@@ -629,7 +619,6 @@ window.sendFile = async function () {
     const btn = document.getElementById('sendBtn');
     const lido = lerCodigoPaciente(document.getElementById('patientId').value);
     let patientId = lido.codigo || '';
-    let antigo = Boolean(lido.antigo);
     const category = document.getElementById('category').value;
     const file = document.getElementById('fileInput').files[0];
     const pacsUrl = document.getElementById('pacsLink') ? document.getElementById('pacsLink').value.trim() : '';
@@ -669,9 +658,9 @@ window.sendFile = async function () {
             const { dados, erro } = coletarConferencia();
             if (erro) throw new Error(erro);
 
-            await salvarExame({ patientId, antigo, category, file, payloadJSON: dados });
+            await salvarExame({ patientId, category, file, payloadJSON: dados });
             registrarEnvio({ patientId, category, quantidade: dados.length });
-            showStatus(`Transmitido com sucesso (${dados.length} ${dados.length === 1 ? 'valor conferido' : 'valores conferidos'}).${avisoIdAntigo(antigo)}`, 'success');
+            showStatus(`Transmitido com sucesso (${dados.length} ${dados.length === 1 ? 'valor conferido' : 'valores conferidos'}).`, 'success');
             limparFormulario();
             return;
         }
@@ -694,9 +683,8 @@ window.sendFile = async function () {
             const doPdf = lerCodigoPaciente(extraido.patientId);
             if (doPdf.codigo) {
                 patientId = doPdf.codigo;
-                antigo = Boolean(doPdf.antigo);
                 // mostra na tela para conferência
-                document.getElementById('patientId').value = antigo ? patientId : formatarCodigo(patientId);
+                document.getElementById('patientId').value = formatarCodigo(patientId);
             }
         }
 
@@ -747,9 +735,9 @@ window.sendFile = async function () {
             }
         }
 
-        await salvarExame({ patientId, antigo, category, file, payloadJSON });
+        await salvarExame({ patientId, category, file, payloadJSON });
         registrarEnvio({ patientId, category, quantidade: null });
-        showStatus(`Transmitido com sucesso!${avisoIdAntigo(antigo)}`, 'success');
+        showStatus('Transmitido com sucesso!', 'success');
         limparFormulario();
 
     } catch (error) {

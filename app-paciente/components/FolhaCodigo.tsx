@@ -35,9 +35,6 @@ export default function FolhaCodigo({ visivel, identidade, onFechar, onGuardarCo
               {identidade ? <QrCodigo texto={codigo} tamanho={LADO_QR} /> : null}
             </View>
             <Text style={styles.codigo} selectable>{codigo || '…'}</Text>
-            {identidade?.idAntigo ? (
-              <Text style={styles.idAntigo}>ID antigo: {identidade.idAntigo} (exames enviados antes da atualização)</Text>
-            ) : null}
             <Botao titulo="Guardar uma cópia do código" tipo="contorno" onPress={onGuardarCopia} desativado={!identidade} />
 
             <View style={styles.troca}>
@@ -88,7 +85,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginVertical: 14,
   },
-  idAntigo: { fontFamily: fonte.regular, fontSize: 12, color: cor.tinta3, textAlign: 'center', marginBottom: 12 },
   troca: { marginTop: 24, paddingTop: 18, borderTopWidth: 1, borderColor: cor.linha },
   fechar: { marginTop: 24 },
 });

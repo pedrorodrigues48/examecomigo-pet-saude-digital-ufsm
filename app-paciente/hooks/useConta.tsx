@@ -32,7 +32,7 @@ async function ligarCodigo(): Promise<IdentidadePaciente> {
     if (daConta === null) throw new Error('Não foi possível ligar um código à sua conta. Tente de novo.');
   }
   if (daConta !== local.codigo) await trocarCodigo(daConta);
-  return { codigo: daConta, idAntigo: local.idAntigo };
+  return { codigo: daConta };
 }
 
 export function ProvedorConta({ children }: { children: React.ReactNode }) {

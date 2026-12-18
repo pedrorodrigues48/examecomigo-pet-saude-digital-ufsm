@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
@@ -6,23 +5,18 @@ import { codigoDeBytes, normalizarCodigo, TAMANHO_CODIGO } from './codigoPacient
 
 // O código fica no armazenamento seguro do aparelho (Keystore/Keychain), não no AsyncStorage.
 const CHAVE_CODIGO = 'medcloud.codigo_paciente';
-// ID de 6 dígitos das versões antigas do app. Só é mostrado, para religar exames antigos.
-const CHAVE_ID_ANTIGO = '@meu_id';
 
 export type IdentidadePaciente = {
   codigo: string;
-  idAntigo: string | null;
 };
 
 export async function obterOuCriarCodigo(): Promise<IdentidadePaciente> {
-  const idAntigo = await AsyncStorage.getItem(CHAVE_ID_ANTIGO);
-
   const salvo = normalizarCodigo(await SecureStore.getItemAsync(CHAVE_CODIGO));
-  if (salvo) return { codigo: salvo, idAntigo };
+  if (salvo) return { codigo: salvo };
 
   const codigo = codigoDeBytes(Crypto.getRandomBytes(TAMANHO_CODIGO));
   await SecureStore.setItemAsync(CHAVE_CODIGO, codigo);
-  return { codigo, idAntigo };
+  return { codigo };
 }
 
 /** Código novo para este celular (o anterior era de outra conta ou foi aposentado). */

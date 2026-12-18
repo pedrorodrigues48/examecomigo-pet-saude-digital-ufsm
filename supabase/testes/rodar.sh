@@ -74,5 +74,12 @@ for f in fase1_desfazer.sql fase2_desfazer.sql fase3_1_desfazer.sql; do
 done
 rodar testes/teste_fase3_3.sql
 
+rodar fase3_4_fim_do_app_antigo.sql
+rodar fase3_4_fim_do_app_antigo.sql     # idempotente
+rodar testes/teste_fase3_4.sql
+rodar fase3_4_desfazer.sql
+rodar fase3_4_fim_do_app_antigo.sql     # volta depois de desfeito
+rodar testes/teste_fase3_4.sql
+
 $PSQL -X -q -d postgres -c "drop database $BANCO"
 echo "Tudo certo."

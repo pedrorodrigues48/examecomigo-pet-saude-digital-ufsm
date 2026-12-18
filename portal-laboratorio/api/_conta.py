@@ -1,7 +1,7 @@
 """Rotas do paciente com conta, do compartilhamento com o médico e da limpeza diária.
 
 Regra (LGPD): o servidor não guarda exames, só os segura em trânsito. Ver
-docs/SEGURANCA-BANCO.md (fase 3) e supabase/fase3_2_contas_e_compartilhamento.sql.
+docs/SEGURANCA-BANCO.md e supabase/fase3_2_contas_e_compartilhamento.sql.
 
 Quem é quem:
 - **Paciente logado.** O app manda o login (JWT do Supabase Auth) em `Authorization`.
