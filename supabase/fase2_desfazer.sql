@@ -11,6 +11,16 @@
 
 begin;
 
+-- Trava: com a fase 3.2 aplicada já há pacientes com conta e exames de código novo. Desfazer a fase 2
+-- deixaria o bucket público e a leitura dos exames antigos aberta.
+do $$
+begin
+  if to_regclass('public.contas_paciente') is not null then
+    raise exception 'A fase 3.2 já foi aplicada: desfazer a fase 2 agora deixaria laudos públicos. Nada foi alterado.';
+  end if;
+end
+$$;
+
 update medcloud.config set valor = false where chave = 'exige_codigo_novo';
 
 grant select on public.exames to anon;

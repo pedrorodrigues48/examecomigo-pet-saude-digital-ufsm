@@ -5,6 +5,16 @@
 
 begin;
 
+-- Trava: este arquivo só vale logo depois da fase 1. Com a fase 2 aplicada, ele abriria o banco
+-- (envio, troca e remoção de laudos por qualquer pessoa) por cima das regras novas.
+do $$
+begin
+  if to_regnamespace('medcloud') is not null then
+    raise exception 'A fase 2 já foi aplicada: desfazer a fase 1 agora abriria o banco para qualquer pessoa. Nada foi alterado.';
+  end if;
+end
+$$;
+
 drop policy if exists "laboratorio insere exames" on public.exames;
 drop policy if exists "laboratorio envia laudos" on storage.objects;
 
