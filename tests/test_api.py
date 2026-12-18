@@ -1,12 +1,35 @@
 """Testes da API com PDFs gerados na hora (nenhum laudo real no repositório)."""
 
+import io
+import json
+import urllib.error
+from pathlib import Path
+
 import pymupdf as fitz
 import pytest
 from fastapi.testclient import TestClient
 
+import _conta
 import index
 
 cliente = TestClient(index.app)
+
+# Login falso (cabeçalho.corpo.assinatura em base64url); montado em partes para não parecer segredo.
+JWT = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "c2lnbmF0dXJhLWZhbHNh"])
+LOGIN = {"Authorization": f"Bearer {JWT}"}
+
+
+@pytest.fixture(autouse=True)
+def login_valido(monkeypatch):
+    """O Supabase Auth é simulado: todo login com formato de JWT vale, salvo quando o teste muda."""
+    logins = []
+
+    def usuario(jwt):
+        logins.append(jwt)
+        return {"id": "00000000-0000-0000-0000-0000000000b1"}
+
+    monkeypatch.setattr(_conta, "usuario_do_login", usuario)
+    return logins
 
 
 def pdf_de_texto(*linhas: str) -> bytes:
@@ -28,7 +51,7 @@ def pdf_em_tabela(linhas: list[tuple[str, ...]], colunas=(50, 250, 330, 420)) ->
 
 
 def enviar(conteudo: bytes, nome="laudo.pdf"):
-    return cliente.post("/api/process-pdf", files={"file": (nome, conteudo, "application/pdf")})
+    return cliente.post("/api/process-pdf", files={"file": (nome, conteudo, "application/pdf")}, headers=LOGIN)
 
 
 def valores(resposta) -> dict[str, str]:
@@ -129,8 +152,68 @@ def test_codigo_novo_do_paciente_no_pdf():
 
 @pytest.mark.parametrize("rota", ["/api/process-pdf", "/api/parse-pdf"])
 def test_as_duas_rotas_existem(rota):
-    resposta = cliente.post(rota, files={"file": ("a.pdf", pdf_de_texto("Ureia 30 mg/dL"), "application/pdf")})
+    resposta = cliente.post(
+        rota, files={"file": ("a.pdf", pdf_de_texto("Ureia 30 mg/dL"), "application/pdf")}, headers=LOGIN
+    )
     assert resposta.status_code == 200
+
+
+@pytest.mark.parametrize("rota", ["/api/process-pdf", "/api/parse-pdf"])
+@pytest.mark.parametrize("cabecalhos", [{}, {"Authorization": "Bearer nao-e-jwt"}])
+def test_ler_pdf_exige_login(rota, cabecalhos, login_valido):
+    resposta = cliente.post(
+        rota, files={"file": ("a.pdf", pdf_de_texto("Ureia 30 mg/dL"), "application/pdf")}, headers=cabecalhos
+    )
+    assert resposta.status_code == 401
+    assert login_valido == []  # nem chega a perguntar ao Supabase
+
+
+def _erro_http(codigo):
+    return urllib.error.HTTPError("https://projeto.supabase.co", codigo, "erro", {}, io.BytesIO(b"{}"))
+
+
+@pytest.mark.parametrize(
+    "resposta_do_auth, status",
+    [
+        (_erro_http(401), 401),  # login vencido ou falso
+        ({"id": "x", "is_anonymous": True}, 401),  # conta anônima não vale
+        ({}, 401),
+        (_erro_http(500), 502),
+        (OSError("caiu"), 502),
+    ],
+)
+def test_ler_pdf_com_login_recusado(monkeypatch, resposta_do_auth, status):
+    def usuario(jwt):
+        if isinstance(resposta_do_auth, Exception):
+            raise resposta_do_auth
+        return resposta_do_auth
+
+    monkeypatch.setattr(_conta, "usuario_do_login", usuario)
+    assert enviar(pdf_de_texto("Ureia 30 mg/dL")).status_code == status
+
+
+def test_usuario_do_login_pergunta_ao_auth_com_a_chave_publicavel(monkeypatch):
+    monkeypatch.undo()  # volta a função de verdade; o urlopen é simulado
+    monkeypatch.setenv("SUPABASE_URL", "https://projeto.supabase.co")
+    enviados = []
+
+    class Resposta(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def urlopen(requisicao, timeout):
+        enviados.append(requisicao)
+        return Resposta(json.dumps({"id": "abc"}).encode())
+
+    monkeypatch.setattr(_conta.urllib.request, "urlopen", urlopen)
+    assert _conta.usuario_do_login(JWT) == {"id": "abc"}
+    cabecalhos = dict(enviados[0].header_items())
+    assert enviados[0].full_url == "https://projeto.supabase.co/auth/v1/user"
+    assert cabecalhos["Apikey"] == _conta.CHAVE_PUBLICAVEL_PADRAO
+    assert cabecalhos["Authorization"] == f"Bearer {JWT}"
 
 
 def test_cors_fechado_por_padrao():
@@ -262,3 +345,17 @@ def test_laudo_link_conexao_caida_da_502(supabase_falso, monkeypatch):
     resposta = cliente.post("/api/laudo-link", json={"codigo": CODIGO, "exameId": "42"})
     assert resposta.status_code == 502
     assert "caiu" not in resposta.text
+
+
+def test_proxy_do_supabase_so_repassa_o_que_o_portal_usa():
+    """O portal fala com o Supabase pela própria origem; só login, tabela e envio de laudo passam."""
+    config = json.loads((Path(index.__file__).resolve().parents[1] / "vercel.json").read_text(encoding="utf-8"))
+    proxies = sorted(r["source"] for r in config["rewrites"] if r["source"].startswith("/supabase"))
+    assert proxies == [
+        "/supabase/auth/v1/:match*",
+        "/supabase/rest/v1/:match*",
+        "/supabase/storage/v1/object/laudos/:match*",
+    ]
+    for regra in config["rewrites"]:
+        if regra["source"].startswith("/supabase"):
+            assert regra["destination"].endswith(regra["source"].removeprefix("/supabase"))

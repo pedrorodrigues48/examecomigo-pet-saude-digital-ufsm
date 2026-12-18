@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { API_URL, chamarApi, ErroDaApi } from './api';
+import { API_URL, chamarApi, ErroDaApi, tokenDoLogin } from './api';
 import { emLotes, exameDoPendente, Pendente } from './caixa';
 import { supabase } from './supabase';
 
@@ -132,12 +132,17 @@ export async function garantirPdfLocal(exame: Exame): Promise<string> {
   throw new Error('O PDF deste exame não está mais disponível. Peça ao laboratório para reenviar.');
 }
 
-/** Lê os valores do PDF na API do portal (mesma leitura que o laboratório usa). */
+/** Lê os valores do PDF na API do portal (mesma leitura que o laboratório usa). Precisa de login. */
 export async function lerValoresDoPdf(arquivoLocal: string): Promise<DadoClinico[]> {
+  const token = await tokenDoLogin();
   const formData = new FormData();
   formData.append('file', { uri: arquivoLocal, name: 'exame.pdf', type: 'application/pdf' } as unknown as Blob);
 
-  const resposta = await fetch(`${API_URL}/api/parse-pdf`, { method: 'POST', body: formData });
+  const resposta = await fetch(`${API_URL}/api/parse-pdf`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
   if (!resposta.ok) {
     let detalhe = '';
     try {

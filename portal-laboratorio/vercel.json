@@ -6,8 +6,16 @@
   },
   "rewrites": [
     {
-      "source": "/supabase/:match*",
-      "destination": "https://wkmbkipygdjinlezlftt.supabase.co/:match*"
+      "source": "/supabase/auth/v1/:match*",
+      "destination": "https://wkmbkipygdjinlezlftt.supabase.co/auth/v1/:match*"
+    },
+    {
+      "source": "/supabase/rest/v1/:match*",
+      "destination": "https://wkmbkipygdjinlezlftt.supabase.co/rest/v1/:match*"
+    },
+    {
+      "source": "/supabase/storage/v1/object/laudos/:match*",
+      "destination": "https://wkmbkipygdjinlezlftt.supabase.co/storage/v1/object/laudos/:match*"
     },
     {
       "source": "/api/(.*)",

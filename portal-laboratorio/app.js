@@ -513,7 +513,15 @@ function coletarConferencia() {
 async function lerPdfNoServidor(file) {
     const formData = new FormData();
     formData.append('file', file);
-    const resposta = await fetch('/api/process-pdf', { method: 'POST', body: formData });
+    // A leitura do PDF só atende quem está logado.
+    const { data } = await supabaseClient.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Sua sessão expirou. Entre de novo.');
+    const resposta = await fetch('/api/process-pdf', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+    });
     if (!resposta.ok) {
         let detalhe = '';
         try { detalhe = (await resposta.json()).detail || ''; } catch { /* resposta sem JSON */ }
