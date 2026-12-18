@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 
 import pymupdf
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _extrator import extrair_exames, extrair_id_paciente, linhas_do_pdf, normalizar_codigo  # noqa: E402
-from _conta import router as rotas_da_conta  # noqa: E402
+from _conta import exige_login, router as rotas_da_conta  # noqa: E402
 
 # A Vercel recusa corpos acima de 4,5 MB antes de chegar aqui; 4 MB deixa folga para o multipart.
 TAMANHO_MAXIMO = 4 * 1024 * 1024  # 4 MB
@@ -85,8 +85,10 @@ def _acesso_pacs(texto: str) -> dict | None:
 
 @app.post("/api/parse-pdf")
 @app.post("/api/process-pdf")
-def process_pdf(file: UploadFile = File(...)):
+def process_pdf(file: UploadFile = File(...), authorization: str | None = Header(None)):
     # Função comum (não async): o FastAPI roda em outra thread e a leitura do PDF não trava o servidor.
+    # Só para quem está logado (laboratório ou paciente): ler PDF gasta CPU da função na Vercel.
+    exige_login(authorization)
     conteudo = file.file.read(TAMANHO_MAXIMO + 1)
     if len(conteudo) > TAMANHO_MAXIMO:
         raise HTTPException(status_code=413, detail="O PDF passa do limite de 4 MB.")

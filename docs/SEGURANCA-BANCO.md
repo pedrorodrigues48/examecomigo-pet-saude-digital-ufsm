@@ -155,9 +155,12 @@ apaga arquivos, apaga o login e chama as funções reservadas.
 | `POST /api/conta/apagar` | paciente logado | apaga tudo no servidor e o login |
 | `GET /api/limpeza` | Vercel Cron (`CRON_SECRET`) | diária: vencidos, 30 dias, fila de arquivos e sobras com mais de 3 h no bucket `compartilhamentos` |
 
-Variáveis na Vercel: `SUPABASE_SECRET_KEY` (já existe) e `CRON_SECRET` (nova, 32+ caracteres
-aleatórios; a Vercel manda no cabeçalho do cron). Opcionais: `SUPABASE_PUBLISHABLE_KEY` e
-`ORIGEM_SECRET` (chave do HMAC do IP; sem ela, usa a chave secreta).
+Variáveis na Vercel: `SUPABASE_SECRET_KEY` (já existe), `CRON_SECRET` (32+ caracteres
+aleatórios; a Vercel manda no cabeçalho do cron) e `ORIGEM_SECRET` (32+ caracteres aleatórios, só
+para o HMAC do IP; sem ela, a página do médico responde 503). Opcional: `SUPABASE_PUBLISHABLE_KEY`.
+
+A leitura do PDF (`POST /api/process-pdf` e `/api/parse-pdf`) também exige login: qualquer conta
+logada (laboratório ou paciente), conferida no Supabase Auth. Visitante e conta anônima recebem 401.
 
 Quanto tempo um arquivo cifrado fica no storage: cada novo compartilhamento já vence e apaga os
 antigos (`limpar_expirados`); sem movimento, a limpeza diária apaga. Um envio atrasado (o link de
@@ -192,4 +195,29 @@ no dia seguinte.
 
 Depois que o app 2.0.0 sair de uso, um passo futuro fecha `exames_do_paciente(codigo)` para
 `anon`: o código vira só um endereço, e ler exame passa a exigir login.
+
+**Risco aceito (até o app 2.0.0 sair de uso):** quem souber o código de um paciente que ainda não
+tem conta pode criar uma conta, ligar o código a ela (`vincular_codigo`) e confirmar (apagar do
+servidor) os exames pendentes antes do dono; o dono passa a receber `codigo_ja_vinculado`. Não dá
+para barrar sem quebrar o caminho normal: quem atualiza do 2.0.0 cria a conta justamente com exames
+pendentes. O que limita: o código tem 140 bits (não se adivinha), e quem o tem já lê os exames
+pelo app 2.0.0. O código só vaza se alguém o vir (QR fotografado, laboratório). O paciente que
+perceber pode avisar o laboratório para reenviar.
+
+### Passo 3: ajustes da revisão de segurança (18/12/2026)
+
+[`supabase/fase3_3_ajustes_de_seguranca.sql`](../supabase/fase3_3_ajustes_de_seguranca.sql)
+(desfazer: [`supabase/fase3_3_desfazer.sql`](../supabase/fase3_3_desfazer.sql)). Não muda nada
+para o app nem para o portal.
+
+- Login apagado pelo painel (ou qualquer outro jeito fora de "apagar minha conta"): o código vai
+  para os aposentados, então não volta a ser ligado e os exames dele entram no limite de 30 dias.
+- Sem a linha `exige_codigo_novo` em `medcloud.config`, vale o código novo (antes, voltava o ID antigo).
+- Usuário e senha do PACS saem também quando `dados_estruturados` chega como objeto.
+- `public.exames`: visitante sem nenhum acesso; conta logada só com `insert` (o RLS deixa só o laboratório).
+- Bucket privado `backups` para o backup semanal cifrado (ver [BACKUP-BANCO.md](BACKUP-BANCO.md)).
+
+**Scripts de desfazer travados.** `fase1_desfazer.sql`, `fase2_desfazer.sql` e
+`fase3_1_desfazer.sql` recusam rodar (sem mudar nada) quando o banco já está numa fase posterior:
+com pacientes cadastrados, eles reabririam o envio de exames ou deixariam laudos públicos.
 

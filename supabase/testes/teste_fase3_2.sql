@@ -7,8 +7,8 @@
 delete from auth.users where email = 'paciente3@teste.br';
 delete from public.contas_paciente;
 delete from public.exames;
+delete from medcloud.compartilhamentos;      -- antes da fila: o gatilho põe os pacotes nela
 delete from medcloud.arquivos_para_apagar;
-delete from medcloud.compartilhamentos;
 delete from medcloud.eventos_compartilhamento;
 delete from medcloud.tentativas_compartilhamento;
 delete from medcloud.codigos_aposentados;

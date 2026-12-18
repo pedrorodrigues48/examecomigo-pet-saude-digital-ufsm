@@ -1,9 +1,11 @@
 name: Backup semanal do banco
 
-# Uma cópia do banco por semana, criptografada antes de sair do runner.
-# Sem os dois segredos abaixo o workflow não roda (passo a passo em docs/BACKUP-BANCO.md):
-#   SUPABASE_DB_URL  endereço do "Session pooler" do Supabase (porta 5432), com a senha do banco
-#   AGE_PUBLIC_KEY   chave pública do age (começa com "age1..."); a chave privada fica fora do GitHub
+# Uma cópia do banco por semana, criptografada antes de sair do runner e guardada no bucket
+# PRIVADO "backups" do Supabase (nunca como artifact: o repositório é público).
+# Sem os três segredos abaixo o workflow não roda (passo a passo em docs/BACKUP-BANCO.md):
+#   SUPABASE_DB_URL      endereço do "Session pooler" do Supabase (porta 5432), com a senha do banco
+#   AGE_PUBLIC_KEY       chave pública do age (começa com "age1..."); a chave privada fica fora do GitHub
+#   SUPABASE_SECRET_KEY  chave secreta do Supabase (sb_secret_...), só para gravar no bucket
 
 on:
   schedule:
@@ -21,9 +23,10 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           AGE_PUBLIC_KEY: ${{ secrets.AGE_PUBLIC_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: |
-          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$AGE_PUBLIC_KEY" ]; then
-            echo "::error::Faltam os segredos SUPABASE_DB_URL e/ou AGE_PUBLIC_KEY. Veja docs/BACKUP-BANCO.md."
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$AGE_PUBLIC_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::error::Faltam os segredos SUPABASE_DB_URL, AGE_PUBLIC_KEY e/ou SUPABASE_SECRET_KEY. Veja docs/BACKUP-BANCO.md."
             exit 1
           fi
           case "$AGE_PUBLIC_KEY" in age1*) ;; *) echo "::error::AGE_PUBLIC_KEY precisa começar com age1"; exit 1 ;; esac
@@ -41,11 +44,12 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           AGE_PUBLIC_KEY: ${{ secrets.AGE_PUBLIC_KEY }}
+          PGSSLMODE: require # nunca conectar ao banco sem TLS
         run: |
           set -euo pipefail
           umask 077
           arquivo="medcloud-$(date -u +%Y-%m-%d).sql.gz.age"
-          # Só os dados do app (public) e os usuários do laboratório (auth). O dump nunca toca o disco sem criptografia.
+          # Dados do app (public, medcloud) e contas (auth: laboratório e pacientes). O dump nunca toca o disco sem criptografia.
           /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
               --schema=public --schema=auth --schema=medcloud \
               --no-owner --no-privileges --quote-all-identifiers \
@@ -59,11 +63,28 @@ jobs:
           echo "ARQUIVO=$arquivo" >> "$GITHUB_ENV"
           echo "Backup criptografado: $arquivo ($tamanho bytes)"
 
-      - name: Guardar o arquivo criptografado
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.ARQUIVO }}
-          path: ${{ env.ARQUIVO }}
-          retention-days: 35
-          compression-level: 0 # já está comprimido e criptografado
-          if-no-files-found: error
+      - name: Guardar no bucket privado e manter as 5 últimas semanas
+        env:
+          SUPABASE_URL: https://wkmbkipygdjinlezlftt.supabase.co # endereço público do projeto
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          cabecalhos=(-H "apikey: $SUPABASE_SECRET_KEY")
+          case "$SUPABASE_SECRET_KEY" in
+            sb_secret_*) ;;
+            *) cabecalhos+=(-H "Authorization: Bearer $SUPABASE_SECRET_KEY") ;; # chave antiga (service_role)
+          esac
+          curl -fsS -X POST "$SUPABASE_URL/storage/v1/object/backups/$ARQUIVO" "${cabecalhos[@]}" \
+            -H "Content-Type: application/octet-stream" --data-binary "@$ARQUIVO" > /dev/null
+          echo "Guardado em backups/$ARQUIVO"
+
+          # Os nomes têm a data (AAAA-MM-DD): em ordem decrescente, do sexto em diante é velho.
+          velhos=$(curl -fsS -X POST "$SUPABASE_URL/storage/v1/object/list/backups" "${cabecalhos[@]}" \
+              -H "Content-Type: application/json" \
+              -d '{"prefix": "", "limit": 100, "sortBy": {"column": "name", "order": "desc"}}' \
+            | jq -c '[.[] | select(.name | test("^medcloud-[0-9]{4}-[0-9]{2}-[0-9]{2}[.]sql[.]gz[.]age$")) | .name][5:]')
+          if [ "$velhos" != "[]" ]; then
+            curl -fsS -X DELETE "$SUPABASE_URL/storage/v1/object/backups" "${cabecalhos[@]}" \
+              -H "Content-Type: application/json" -d "{\"prefixes\": $velhos}" > /dev/null
+            echo "Apagados: $velhos"
+          fi

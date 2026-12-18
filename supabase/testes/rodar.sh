@@ -41,6 +41,12 @@ $PSQL -X -q -d "$BANCO" -c 'create policy "sobra" on public.exames for insert to
 if fase3_1_teste 2>"$TMP/erro"; then echo "ERRO: a fase 3.1 aceitou regra de escrita sobrando"; exit 1; fi
 grep -q "regra de escrita aberta" "$TMP/erro" || { cat "$TMP/erro"; exit 1; }
 $PSQL -X -q -d "$BANCO" -c 'drop policy "sobra" on public.exames'
+
+# Desfazer a fase 3.1 só vale antes da 3.2 (depois, a trava recusa; ver o fim).
+rodar fase3_1_desfazer.sql
+rodar testes/teste_fase3_1_desfeita.sql
+fase3_1_teste                       # volta
+rodar testes/teste_fase3_1.sql
 for f in fase3_2_*.sql; do
   [ -e "$f" ] || continue
   case "$f" in *desfazer*) continue ;; esac
@@ -52,8 +58,21 @@ for f in fase3_2_*.sql; do
   rodar "$f"                        # volta depois de desfeito
   rodar testes/teste_fase3_2.sql
 done
-rodar fase3_1_desfazer.sql
-rodar testes/teste_fase3_1_desfeita.sql
+
+rodar fase3_3_ajustes_de_seguranca.sql
+rodar fase3_3_ajustes_de_seguranca.sql  # idempotente
+rodar testes/teste_fase3_3.sql
+rodar testes/teste_fase3_2.sql          # a 3.2 continua valendo por cima da 3.3
+rodar fase3_3_desfazer.sql
+rodar fase3_3_ajustes_de_seguranca.sql  # volta depois de desfeito
+rodar testes/teste_fase3_3.sql
+
+# Com a fase 3.2 aplicada, os desfazer que reabririam o banco se recusam sem mudar nada.
+for f in fase1_desfazer.sql fase2_desfazer.sql fase3_1_desfazer.sql; do
+  if rodar "$f" 2>"$TMP/erro"; then echo "ERRO: $f rodou com a fase 3.2 aplicada"; exit 1; fi
+  grep -q "Nada foi alterado" "$TMP/erro" || { cat "$TMP/erro"; exit 1; }
+done
+rodar testes/teste_fase3_3.sql
 
 $PSQL -X -q -d postgres -c "drop database $BANCO"
 echo "Tudo certo."

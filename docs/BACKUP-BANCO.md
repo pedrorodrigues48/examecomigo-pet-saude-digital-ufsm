@@ -6,9 +6,11 @@ de madrugada:
 
 1. `pg_dump` dos schemas `public`, `auth` e `medcloud`;
 2. comprime e **criptografa com [age](https://age-encryption.org)** antes de gravar qualquer arquivo;
-3. guarda o arquivo criptografado nos *artifacts* da execução por 35 dias (as últimas 5 semanas).
+3. guarda o arquivo criptografado no bucket **privado** `backups` do Supabase e apaga os antigos,
+   ficando só as 5 últimas semanas.
 
-Quem não tem a chave privada não consegue abrir o arquivo, nem mesmo baixando do GitHub.
+Nunca vira *artifact* do GitHub: o repositório é público e qualquer conta do GitHub baixaria. A
+conexão com o banco exige TLS (`sslmode=require`). Quem não tem a chave privada não abre o arquivo.
 
 ## Configurar (uma vez, uns 10 minutos)
 
@@ -38,15 +40,18 @@ No repositório: **Settings > Secrets and variables > Actions > New repository s
 | --- | --- |
 | `SUPABASE_DB_URL` | a URI do passo 2 |
 | `AGE_PUBLIC_KEY` | a chave pública `age1...` do passo 1 |
+| `SUPABASE_SECRET_KEY` | a chave secreta (`sb_secret_...`), a mesma da Vercel. Só grava no bucket |
+
+O bucket `backups` é criado por `supabase/fase3_3_ajustes_de_seguranca.sql` (rode antes).
 
 ### 4. Testar
 
-**Actions > Backup semanal do banco > Run workflow**. Deve terminar verde e mostrar o arquivo em
-*Artifacts*.
+**Actions > Backup semanal do banco > Run workflow**. Deve terminar verde, e o arquivo aparece no
+Supabase em **Storage > backups**.
 
 ## Restaurar
 
-1. Baixe o artifact da execução desejada e descompacte o `.zip` do GitHub.
+1. No Supabase, **Storage > backups**: baixe o arquivo da semana desejada.
 2. Abra:
    ```
    age -d -i medcloud-backup.key medcloud-AAAA-MM-DD.sql.gz.age | gunzip > medcloud.sql
@@ -60,9 +65,9 @@ Os **PDFs** (bucket `laudos`) não entram neste backup, só o banco. Para eles, 
 
 ## Limites e decisões em aberto
 
-- **Repositório público**: os *artifacts* podem ser baixados por qualquer pessoa logada no GitHub.
-  Como estão criptografados, isso não expõe os dados, mas o ideal para dado de saúde é guardar num lugar
-  privado (repositório privado, bucket privado ou o Drive institucional da UFSM).
+- **Mesmo projeto**: o backup fica no próprio Supabase. Protege contra dado apagado ou estragado,
+  mas não contra perder o projeto inteiro. Baixe uma cópia de vez em quando, ou leve para o Drive
+  institucional da UFSM.
 - **PDFs dos laudos**: não estão no backup. Dá para acrescentar uma cópia do bucket depois.
 - **Região do banco**: o projeto está em `us-east-1` (EUA). Para a LGPD, o ideal é `sa-east-1`
   (São Paulo). Isso exige criar um projeto novo e migrar (ver [SEGURANCA-BANCO.md](SEGURANCA-BANCO.md)).

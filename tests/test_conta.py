@@ -32,7 +32,7 @@ class SupabaseFalso:
         self.chamadas = []
         self.respostas = {}
 
-    def __call__(self, sb, metodo, caminho, corpo=None, *, jwt=None):
+    def __call__(self, sb, metodo, caminho, corpo=None, *, jwt):  # jwt obrigatório, como em _conta.pedido
         self.chamadas.append({"metodo": metodo, "caminho": caminho, "corpo": corpo, "jwt": jwt})
         resposta = self.respostas.get((metodo, caminho))
         if isinstance(resposta, Exception):
@@ -49,6 +49,8 @@ def supabase(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", "https://projeto.supabase.co")
     monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_teste")
     monkeypatch.setattr(_conta, "pedido", falso)
+    monkeypatch.setenv("ORIGEM_SECRET", "segredo-da-origem-so-para-teste-123456")
+    monkeypatch.setenv("VERCEL", "1")  # os cabeçalhos de IP só valem atrás da Vercel
     return falso
 
 
@@ -418,7 +420,7 @@ def test_pedido_manda_as_chaves_certas(monkeypatch):
     monkeypatch.setattr(_conta.urllib.request, "urlopen", urlopen)
     sb = _conta.Supabase()
     assert _conta.pedido(sb, "POST", "/rest/v1/rpc/x", {"a": 1}, jwt=JWT) == {"ok": True}
-    _conta.pedido(sb, "DELETE", "/storage/v1/object/laudos", {"prefixes": ["a.pdf"]})
+    _conta.pedido(sb, "DELETE", "/storage/v1/object/laudos", {"prefixes": ["a.pdf"]}, jwt=_conta.COMO_SERVIDOR)
 
     como_paciente, como_servidor = (dict(r.header_items()) for r in enviados)
     assert como_paciente["Apikey"] == _conta.CHAVE_PUBLICAVEL_PADRAO
@@ -435,7 +437,7 @@ def test_pedido_com_chave_secreta_recusada_levanta_chave_recusada(monkeypatch):
 
     monkeypatch.setattr(_conta.urllib.request, "urlopen", urlopen)
     with pytest.raises(_conta.ChaveRecusada):
-        _conta.pedido(_conta.Supabase(), "POST", "/rest/v1/rpc/x", {})
+        _conta.pedido(_conta.Supabase(), "POST", "/rest/v1/rpc/x", {}, jwt=_conta.COMO_SERVIDOR)
     with pytest.raises(urllib.error.HTTPError):  # com o login do paciente, 401 é do paciente
         _conta.pedido(_conta.Supabase(), "POST", "/rest/v1/rpc/x", {}, jwt=JWT)
 
@@ -450,3 +452,39 @@ def test_pagina_do_medico_libera_a_camera_e_nao_guarda_cache():
     assert "object-src blob:" in medico["Content-Security-Policy"]  # o PDF abre numa aba blob:
     assert regras[r"/((?!medico(?:\.html)?$).*)"]["Permissions-Policy"].startswith("camera=()")  # o resto continua sem câmera
     assert regras["/api/compartilhamento/(.*)"]["Cache-Control"] == "no-store"
+
+
+def test_pedido_exige_dizer_se_e_paciente_ou_servidor(monkeypatch):
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_teste")
+    sb = _conta.Supabase()
+    with pytest.raises(TypeError):  # esquecer o jwt numa rota nova não vira chave secreta
+        _conta.pedido(sb, "POST", "/rest/v1/rpc/x", {})
+    with pytest.raises(ValueError):  # login vazio também não
+        _conta.pedido(sb, "POST", "/rest/v1/rpc/x", {}, jwt="")
+
+
+@pytest.mark.parametrize("segredo", [None, "curto"])
+def test_abrir_sem_origem_secret_forte_responde_503(supabase, monkeypatch, segredo):
+    if segredo is None:
+        monkeypatch.delenv("ORIGEM_SECRET", raising=False)
+    else:
+        monkeypatch.setenv("ORIGEM_SECRET", segredo)
+    resposta = cliente.post("/api/compartilhamento/abrir", json={"busca": BUSCA})
+    assert resposta.status_code == 503
+    assert supabase.chamadas == []
+
+
+def test_fora_da_vercel_ignora_cabecalhos_de_ip(supabase, monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    supabase.respostas[("POST", "/rest/v1/rpc/abrir_compartilhamento")] = [{"situacao": "nao_encontrado"}]
+    for ip in ("1.1.1.1", "2.2.2.2", "nao-e-ip"):
+        cliente.post("/api/compartilhamento/abrir", json={"busca": BUSCA}, headers={"x-forwarded-for": ip})
+    origens = {ch["corpo"]["p_origem"] for ch in supabase.chamadas}
+    assert len(origens) == 1  # vale o endereço da conexão, não o que quem chama escreve
+
+
+def test_texto_que_nao_e_ip_cai_num_balde_so(supabase):
+    supabase.respostas[("POST", "/rest/v1/rpc/abrir_compartilhamento")] = [{"situacao": "nao_encontrado"}]
+    for valor in ("abc", "def"):
+        cliente.post("/api/compartilhamento/abrir", json={"busca": BUSCA}, headers={"x-vercel-forwarded-for": valor})
+    assert len({ch["corpo"]["p_origem"] for ch in supabase.chamadas}) == 1
