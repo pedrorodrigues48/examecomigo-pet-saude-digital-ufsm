@@ -347,6 +347,15 @@ function lerCodigoPaciente(texto) {
     return { codigo };
 }
 
+// Lê o número como se escreve no Brasil: "14,2" (ou "14.2") vira 14.2 e "1.234,5" vira 1234.5.
+// "6.800" pode ser 6800 ou 6,8: devolve null, para o laboratório escrever sem dúvida.
+function lerNumero(texto) {
+    let limpo = String(texto ?? '').trim();
+    if (/^\d{1,3}(\.\d{3})+,\d+$/.test(limpo)) limpo = limpo.replace(/\./g, '');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) return null;
+    return /^\d+([.,]\d+)?$/.test(limpo) ? Number(limpo.replace(',', '.')) : null;
+}
+
 // Sem referência: a faixa que vale é a impressa no laudo (depende de sexo, idade e método).
 // Uma faixa genérica aqui iria para o app como se fosse do laboratório.
 const CAMPOS_MANUAIS = [
@@ -422,8 +431,10 @@ function adicionarLinhaConferencia(dado) {
     }
 
     const tdValor = tr.appendChild(criar('td'));
-    const valor = criar('input', { type: 'number', step: 'any', class: 'conf-valor', 'aria-label': `Valor de ${rotulo}` });
-    valor.value = dado.valor ?? '';
+    const valor = criar('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'conf-valor', 'aria-label': `Valor de ${rotulo}` });
+    // A leitura do PDF traz ponto decimal; o que foi digitado fica como a pessoa escreveu.
+    const texto = String(dado.valor ?? '');
+    valor.value = dado.origem === 'digitado' ? texto : texto.replace('.', ',');
     tdValor.appendChild(valor);
 
     const tdUni = tr.appendChild(criar('td'));
@@ -493,11 +504,11 @@ function coletarConferencia() {
         const nome = (nomeEl.dataset.nome || nomeEl.value || '').trim();
         const uni = (uniEl.value ?? uniEl.textContent ?? '').trim();
         const bruto = tr.querySelector('.conf-valor').value.trim();
-        const valor = Number(bruto);
+        const valor = lerNumero(bruto);
 
         if (!nome && !bruto) continue; // linha nova deixada em branco
         if (!nome) return { erro: 'Há um exame sem nome na conferência.' };
-        if (!bruto || !Number.isFinite(valor)) return { erro: `Informe um valor numérico para "${nome}" ou desmarque o exame.` };
+        if (valor === null) return { erro: `Confira o valor de "${nome}". Use vírgula nas casas decimais e nenhum ponto no milhar (ex.: 14,2 ou 6800), ou desmarque o exame.` };
 
         dados.push({ tipo: 'lab', nome, valor, uni, ref: tr.querySelector('.conf-origem').dataset.ref || '' });
     }

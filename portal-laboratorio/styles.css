@@ -862,7 +862,6 @@ button i,
     font-weight: 500;
 }
 
-.conf-tabela input[type="number"],
 .conf-tabela input[type="text"] {
     min-width: 96px;
     height: 36px;
@@ -870,7 +869,7 @@ button i,
     font-size: 14px;
 }
 
-.conf-tabela input[type="number"] {
+.conf-tabela input.conf-valor {
     width: 120px;
     font-family: var(--fonte-mono);
     font-variant-numeric: tabular-nums;
@@ -964,7 +963,7 @@ button i,
     .conf-tabela td:nth-child(4) { grid-area: uni; color: var(--tinta-2); }
     .conf-tabela td:nth-child(5) { grid-area: origem; }
 
-    .conf-tabela input[type="number"] {
+    .conf-tabela input.conf-valor {
         width: 100%;
     }
 
