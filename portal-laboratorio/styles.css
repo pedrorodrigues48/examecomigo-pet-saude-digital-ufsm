@@ -508,18 +508,6 @@ h2 {
     font-weight: 500;
 }
 
-#boxLaboratorio,
-#boxImagem,
-#boxOutros {
-    display: none;
-}
-
-#boxLaboratorio.active,
-#boxImagem.active,
-#boxOutros.active {
-    display: block;
-}
-
 /* ---------- Formulários ---------- */
 
 .form-group {
