@@ -243,7 +243,7 @@ def test_dois_valores_diferentes_para_o_mesmo_exame():
     (item,) = extrair_exames(["Glicose 95 mg/dL", "Glicose 250 mg/dL"])
     assert item["valor"] == "95"
     assert item["suspeito"] is True
-    assert "95, 250" in item["alerta"]
+    assert "95 e 250" in item["alerta"]
 
 
 def test_mesmo_valor_repetido_nao_e_conflito():

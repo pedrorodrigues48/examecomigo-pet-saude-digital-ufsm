@@ -360,7 +360,7 @@ def extrair_exames(linhas: list[str]) -> list[dict]:
                 "suspeito": True,
             }
             alerta = (
-                f"O laudo tem mais de um valor para este exame ({', '.join(valores)}). Confira qual é o atual."
+                f"O laudo tem mais de um valor para este exame ({' e '.join(valores).replace('.', ',')}). Confira qual é o atual."
             )
         resultados.append(
             {
