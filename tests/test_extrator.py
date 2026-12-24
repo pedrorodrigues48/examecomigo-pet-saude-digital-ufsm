@@ -180,9 +180,10 @@ def test_referencia_com_milhar():
     assert item["ref"] == "4000 - 10000"
 
 
-def test_operador_menor_que():
+def test_sinal_menor_que_fica_no_valor():
     (item,) = extrair_exames(["Proteína C Reativa < 0,5 mg/L"])
-    assert (item["valor"], item["operador"]) == ("0.5", "<")
+    assert item["valor"] == "< 0.5"
+    assert ler("Glicose 95 mg/dL") == {"Glicose": "95"}
 
 
 def test_valor_impossivel_e_marcado_como_suspeito():

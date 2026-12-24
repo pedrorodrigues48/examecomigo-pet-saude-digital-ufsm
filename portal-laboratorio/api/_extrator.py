@@ -292,6 +292,8 @@ def _ler_valor(resto: str, exame: Exame) -> dict | None:
     valor = _para_numero(escolhido.group(1), exame)
     if _MIL.match(depois):
         valor *= 1000
+    if escolhido is not numeros[0]:
+        operador = ""  # o sinal era do primeiro número da linha, não deste
     unidade_lida = _unidade_diferente(depois, exame)
 
     referencia = ""
@@ -314,9 +316,9 @@ def _ler_valor(resto: str, exame: Exame) -> dict | None:
                 referencia = ""
 
     return {
-        "valor": _formatar(valor),
+        # O sinal faz parte do resultado: "PCR < 0,5" vira "< 0.5", nunca "0.5".
+        "valor": f"{operador} {_formatar(valor)}".strip(),
         "ref": referencia,
-        "operador": operador,
         "suspeito": bool(unidade_lida) or not (exame.minimo <= valor <= exame.maximo),
         "unidade_lida": unidade_lida,  # ainda em minúsculas: o texto original é recuperado depois
     }
@@ -369,7 +371,6 @@ def extrair_exames(linhas: list[str]) -> list[dict]:
                 "uni": exame.unidade,
                 "tipo": "lab",
                 "ref": achado["ref"],
-                "operador": achado["operador"],
                 "suspeito": achado["suspeito"],
                 "alerta": alerta,
                 "linha": origem.strip()[:200],

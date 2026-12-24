@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { formatarNumeros, lerFaixa, numeroDoValor, situacaoDoValor } from '../../app-paciente/lib/referencia.ts';
+import { formatarNumeros, lerFaixa, lerResultado, numeroDoValor, situacaoDoValor } from '../../app-paciente/lib/referencia.ts';
 
 test('valor com vírgula ou ponto vira número', () => {
   assert.equal(numeroDoValor('5,2'), 5.2);
@@ -66,4 +66,17 @@ test('referência de um lado só', () => {
   assert.equal(situacaoDoValor('35', '> 40'), 'abaixo');
   assert.equal(lerFaixa('< abc'), null);
   assert.equal(formatarNumeros('< 1500'), '< 1.500');
+});
+
+test('sinal do resultado aparece e entra na comparação', () => {
+  assert.deepEqual(lerResultado('< 0.5'), { sinal: '<', numero: 0.5 });
+  assert.deepEqual(lerResultado(95), { sinal: '', numero: 95 });
+  assert.equal(lerResultado('reagente'), null);
+  assert.equal(formatarNumeros('< 0.5'), '< 0,5');
+  assert.equal(situacaoDoValor('< 0.5', '< 5'), 'dentro');
+  assert.equal(situacaoDoValor('< 0.01', '0.4 - 4'), 'abaixo');
+  assert.equal(situacaoDoValor('< 5', '3 - 7'), null);
+  assert.equal(situacaoDoValor('> 1000', '10 - 300'), 'acima');
+  assert.equal(situacaoDoValor('> 90', '> 60'), 'dentro');
+  assert.equal(situacaoDoValor('> 50', '> 60'), null);
 });
