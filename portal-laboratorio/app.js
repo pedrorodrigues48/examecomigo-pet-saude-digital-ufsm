@@ -49,14 +49,14 @@ function showStatus(message, type = 'loading') {
     const texto = document.createElement('span');
     texto.textContent = message; // textContent: mensagem nunca é interpretada como HTML
     statusDiv.appendChild(texto);
-    statusDiv.style.display = 'block';
+    statusDiv.hidden = false;
 }
 
 function clearStatus() {
     const statusDiv = document.getElementById('statusMessage');
     statusDiv.innerHTML = '';
     statusDiv.className = '';
-    statusDiv.style.display = 'none';
+    statusDiv.hidden = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -74,7 +74,6 @@ function trocarTela(mostrar) {
     telas.forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
-        el.style.display = '';
         el.hidden = id !== mostrar;
     });
     if (mostrar === 'dashboardScreen') window.alternarPaineis();
@@ -86,7 +85,7 @@ function avisoLogin(texto, tipo = 'error') {
     const el = document.getElementById('avisoLogin');
     el.textContent = texto;
     el.className = texto ? `aviso-login aviso-${tipo}` : 'aviso-login';
-    el.style.display = texto ? 'block' : 'none';
+    el.hidden = !texto;
 }
 
 function ehLaboratorio(sessao) {
@@ -170,7 +169,7 @@ window.salvarNovaSenha = async function () {
     const senha = document.getElementById('novaSenha').value;
     const confirma = document.getElementById('novaSenhaConfirma').value;
     const aviso = document.getElementById('avisoSenha');
-    aviso.style.display = 'block';
+    aviso.hidden = false;
 
     if (senha.length < 10) {
         aviso.textContent = 'Use pelo menos 10 caracteres.';
@@ -194,7 +193,7 @@ window.salvarNovaSenha = async function () {
         }
         document.getElementById('novaSenha').value = '';
         document.getElementById('novaSenhaConfirma').value = '';
-        aviso.style.display = 'none';
+        aviso.hidden = true;
         history.replaceState(null, '', window.location.pathname); // limpa o token da barra de endereço
         const { data } = await supabaseClient.auth.getSession();
         await entrarNoPainel(data.session);
@@ -249,17 +248,10 @@ async function iniciarSessao() {
 // Alternância de UI baseada na categoria
 window.alternarPaineis = function () {
     const cat = document.getElementById('category').value;
-    
-    const panels = ['boxLaboratorio', 'boxImagem', 'boxOutros'];
-    panels.forEach(p => document.getElementById(p).classList.remove('active'));
 
-    if (cat === 'Laboratoriais') {
-        document.getElementById('boxLaboratorio').classList.add('active');
-    } else if (cat === 'Imagem') {
-        document.getElementById('boxImagem').classList.add('active');
-    } else {
-        document.getElementById('boxOutros').classList.add('active');
-    }
+    document.getElementById('boxLaboratorio').hidden = cat !== 'Laboratoriais';
+    document.getElementById('boxImagem').hidden = cat !== 'Imagem';
+    document.getElementById('boxOutros').hidden = cat === 'Laboratoriais' || cat === 'Imagem';
     window.cancelarConferencia();
 }
 
@@ -458,9 +450,9 @@ function mostrarConferencia(dados, aviso) {
 
     const avisoEl = document.getElementById('avisoConferencia');
     avisoEl.textContent = aviso || '';
-    avisoEl.style.display = aviso ? 'block' : 'none';
+    avisoEl.hidden = !aviso;
 
-    document.getElementById('boxConferencia').style.display = 'block';
+    document.getElementById('boxConferencia').hidden = false;
     emConferencia = true;
     rotuloBotao();
     atualizarEtapas();
@@ -475,7 +467,7 @@ window.adicionarExameManual = function () {
 window.cancelarConferencia = function () {
     const box = document.getElementById('boxConferencia');
     if (!box) return;
-    box.style.display = 'none';
+    box.hidden = true;
     document.getElementById('corpoConferencia').replaceChildren();
     emConferencia = false;
     rotuloBotao();
