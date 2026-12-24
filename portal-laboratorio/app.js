@@ -341,7 +341,13 @@ function lerCodigoPaciente(texto) {
 
 // Lê o número como se escreve no Brasil: "14,2" (ou "14.2") vira 14.2 e "1.234,5" vira 1234.5.
 // "6.800" pode ser 6800 ou 6,8: devolve null, para o laboratório escrever sem dúvida.
+// O sinal faz parte do resultado: "<0,5" vira o texto "< 0.5".
 function lerNumero(texto) {
+    const comSinal = String(texto ?? '').trim().match(/^([<>])\s*(\d.*)$/);
+    if (comSinal) {
+        const numero = lerNumero(comSinal[2]);
+        return numero === null ? null : `${comSinal[1]} ${numero}`;
+    }
     let limpo = String(texto ?? '').trim();
     if (/^\d{1,3}(\.\d{3})+,\d+$/.test(limpo)) limpo = limpo.replace(/\./g, '');
     else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) return null;

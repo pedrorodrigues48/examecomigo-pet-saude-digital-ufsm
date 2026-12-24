@@ -93,5 +93,4 @@ logada (laboratório ou paciente), conferida no Supabase Auth. Visitante e conta
 | Painel do Supabase: senha mínima de 8 caracteres ou mais, login anônimo desligado, chaves antigas (JWT) desligadas quando nada mais as usar | Administrador |
 | Verificação em 2 etapas nas contas do GitHub, Supabase, Vercel e Expo de quem administra | Cada pessoa |
 | Ligar o backup semanal ([BACKUP-BANCO.md](BACKUP-BANCO.md)) quando o app entrar em uso | Administrador |
-| O sinal `<`/`>` de um valor (ex.: "PCR < 0,5") se perde no banco | Código |
 | O proxy `/supabase/*` na Vercel junta todos os usuários do portal num IP só (limite de login por IP) | Código |

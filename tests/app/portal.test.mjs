@@ -23,8 +23,13 @@ test('valor digitado com vírgula ou ponto vira o mesmo número', () => {
     assert.equal(lerNumero('4,500'), 4.5);
 });
 
+test('sinal de menor ou maior fica no valor', () => {
+    assert.equal(lerNumero('< 0,5'), '< 0.5');
+    assert.equal(lerNumero('>1000'), '> 1000');
+});
+
 test('valor que deixa dúvida ou não é número é recusado', () => {
-    for (const texto of ['6.800', '245.000', '', 'abc', '14,2,1', '< 5', undefined]) {
+    for (const texto of ['6.800', '245.000', '', 'abc', '14,2,1', '<', '< 6.800', '<< 5', undefined]) {
         assert.equal(lerNumero(texto), null);
     }
 });

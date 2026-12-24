@@ -5,7 +5,7 @@ import { formatarNumeros } from '../lib/referencia';
 import { cor, fonte, fonteMono, fonteMonoForte } from '../lib/tema';
 import Botao from './Botao';
 
-type Ponto = { data: string; valor: number };
+type Ponto = { data: string; valor: number; texto: string };
 
 type ModalGraficoProps = {
   visivel: boolean;
@@ -42,9 +42,9 @@ export function ModalGrafico({ visivel, marcador, unidade, omitiuValores, pontos
                     key={i}
                     style={styles.coluna}
                     accessible
-                    accessibilityLabel={`${p.data}: ${formatarNumeros(p.valor)}${unidade ? ` ${unidade}` : ''}`}
+                    accessibilityLabel={`${p.data}: ${formatarNumeros(p.texto)}${unidade ? ` ${unidade}` : ''}`}
                   >
-                    <Text style={[styles.valor, i === ultimo && styles.valorAtual]}>{formatarNumeros(p.valor)}</Text>
+                    <Text style={[styles.valor, i === ultimo && styles.valorAtual]}>{formatarNumeros(p.texto)}</Text>
                     <View
                       style={[
                         styles.barra,

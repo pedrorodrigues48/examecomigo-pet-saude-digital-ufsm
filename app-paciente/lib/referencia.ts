@@ -12,6 +12,13 @@ export function numeroDoValor(valor: unknown): number | null {
   return Number(texto);
 }
 
+/** Separa o sinal do resultado: "< 0.5" vira { sinal: '<', numero: 0.5 }. Sem sinal, sinal fica ''. */
+export function lerResultado(valor: unknown): { sinal: '' | '<' | '>'; numero: number } | null {
+  const partes = typeof valor === 'string' ? valor.trim().match(/^([<>])\s*(.+)$/) : null;
+  const numero = numeroDoValor(partes ? partes[2] : valor);
+  return numero === null ? null : { sinal: (partes?.[1] ?? '') as '' | '<' | '>', numero };
+}
+
 /**
  * Faixa no formato do portal ("3.5 - 5.1", "70 a 99", "4000 – 11000") ou de um lado só
  * ("< 190", "> 40"). O limite conta como dentro: 190 com referência "< 190" não vira "acima".
@@ -34,11 +41,23 @@ export function lerFaixa(ref: unknown): { minimo: number; maximo: number } | nul
   return { minimo, maximo };
 }
 
-/** Onde o valor fica em relação à referência do laudo. null quando não dá para saber. */
+/**
+ * Onde o valor fica em relação à referência do laudo. null quando não dá para saber:
+ * "< 5" com referência "3 - 7" pode estar abaixo ou dentro.
+ */
 export function situacaoDoValor(valor: unknown, ref: unknown): Situacao | null {
-  const numero = numeroDoValor(valor);
+  const resultado = lerResultado(valor);
   const faixa = lerFaixa(ref);
-  if (numero === null || !faixa) return null;
+  if (!resultado || !faixa) return null;
+  const { sinal, numero } = resultado;
+  if (sinal === '<') {
+    if (numero <= faixa.minimo) return 'abaixo';
+    return faixa.minimo === Number.NEGATIVE_INFINITY && numero <= faixa.maximo ? 'dentro' : null;
+  }
+  if (sinal === '>') {
+    if (numero >= faixa.maximo) return 'acima';
+    return faixa.maximo === Number.POSITIVE_INFINITY && numero >= faixa.minimo ? 'dentro' : null;
+  }
   if (numero < faixa.minimo) return 'abaixo';
   if (numero > faixa.maximo) return 'acima';
   return 'dentro';
