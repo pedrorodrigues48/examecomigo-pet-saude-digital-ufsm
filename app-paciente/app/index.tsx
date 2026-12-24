@@ -9,13 +9,13 @@ import {
   Linking,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   Share,
   StatusBar,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Botao from '../components/Botao';
 import CartaoExame from '../components/CartaoExame';
@@ -32,6 +32,7 @@ import { anexarPdf } from '../lib/meusPdfs';
 import { cor, fonte, raio } from '../lib/tema';
 
 export default function TelaInicial() {
+  const { top } = useSafeAreaInsets();
   const { identidade, erroAoLigar, tentarLigarDeNovo } = useConta();
   const { exames, carregando, backup, deOutraConta, sincronizar, gravarExames, adicionarExame, esconderDoCelular, apagarTudoDoCelular } =
     useExames();
@@ -154,9 +155,9 @@ export default function TelaInicial() {
   const historico = montarHistorico(examesOrdenados, marcadorSelecionado);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={cor.verdeNoite} />
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: top + 16 }]}>
         <View style={styles.headerTopo}>
           <Marca />
           <View style={styles.acoesTopo}>
@@ -294,7 +295,6 @@ const styles = StyleSheet.create({
   header: {
     backgroundColor: cor.verdeNoite,
     paddingHorizontal: 20,
-    paddingTop: 16,
     paddingBottom: 20,
   },
   headerTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

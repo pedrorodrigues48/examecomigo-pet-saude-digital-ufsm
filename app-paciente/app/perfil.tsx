@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Botao from '../components/Botao';
 import Cabecalho from '../components/Cabecalho';
@@ -133,7 +134,7 @@ export default function TelaPerfil() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.rolagem}>
         <Cabecalho titulo="Conta e backup" resumo={email} voltar />
 

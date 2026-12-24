@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Dimensions, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Botao from '../components/Botao';
 import Cabecalho from '../components/Cabecalho';
@@ -97,7 +98,7 @@ export default function TelaCompartilhar() {
   const aberturasDoAtivo = ativo ? (historico.find((h) => h.id === ativo.id)?.aberturas.length ?? 0) : 0;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.rolagem}>
         <Cabecalho
           titulo="Mostrar ao médico"
