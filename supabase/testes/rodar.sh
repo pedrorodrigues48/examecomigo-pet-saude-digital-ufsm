@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Testa os arquivos de fase num Postgres local que imita o Supabase.
+# Testa o banco.sql num Postgres local que imita o Supabase.
 #
 #   PSQL="psql -h localhost -U postgres" bash supabase/testes/rodar.sh
 #   PSQL="docker exec -i medcloud-pg psql -U postgres" bash supabase/testes/rodar.sh
@@ -11,75 +11,25 @@ cd "$(dirname "$0")/.."
 PSQL=${PSQL:-psql}
 BANCO=medcloud_teste
 
-rodar() {  # rodar <arquivo>: aplica no banco de teste, para no primeiro erro
+aplicar() {  # lê o SQL da entrada, para no primeiro erro
+  PGOPTIONS="-c client_min_messages=warning" $PSQL -X -q -o /dev/null -v ON_ERROR_STOP=1 -d "$BANCO"
+}
+rodar() {
   echo "== $1"
-  PGOPTIONS="-c client_min_messages=warning" $PSQL -X -q -o /dev/null -v ON_ERROR_STOP=1 -d "$BANCO" < "$1"
+  aplicar < "$1"
 }
-
-# A fase 3.1 só roda com e-mails reais do laboratório; aqui, com o do teste.
-fase3_1_teste() {
-  sed "/-- TROCAR/s/laboratorio@exemplo.com/lab@teste.br/" fase3_1_papel_laboratorio.sql > "$TMP/fase3_1.sql"
-  rodar "$TMP/fase3_1.sql"
-}
-
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
 
 $PSQL -X -q -d postgres -c "drop database if exists $BANCO" -c "create database $BANCO"
 
 rodar testes/supabase_local.sql
 rodar testes/dados_iniciais.sql
-rodar fase1_so_laboratorio_envia.sql
-rodar fase2_1_preparar.sql
-rodar fase2_2_fechar.sql
-fase3_1_teste
-fase3_1_teste                       # aplicar duas vezes não muda nada
-rodar testes/teste_fase3_1.sql
+rodar banco.sql
 
-# A conferência da fase 3.1 para se sobrar regra de escrita aberta com outro nome.
-$PSQL -X -q -d "$BANCO" -c 'create policy "sobra" on public.exames for insert to authenticated with check (true)'
-if fase3_1_teste 2>"$TMP/erro"; then echo "ERRO: a fase 3.1 aceitou regra de escrita sobrando"; exit 1; fi
-grep -q "regra de escrita aberta" "$TMP/erro" || { cat "$TMP/erro"; exit 1; }
-$PSQL -X -q -d "$BANCO" -c 'drop policy "sobra" on public.exames'
+echo "== conta_laboratorio.sql"
+if aplicar < conta_laboratorio.sql 2>/dev/null; then echo "ERRO: aceitou o e-mail de exemplo"; exit 1; fi
+sed "/-- TROCAR/s/laboratorio@exemplo.com/lab@teste.br/" conta_laboratorio.sql | aplicar
 
-# Desfazer a fase 3.1 só vale antes da 3.2 (depois, a trava recusa; ver o fim).
-rodar fase3_1_desfazer.sql
-rodar testes/teste_fase3_1_desfeita.sql
-fase3_1_teste                       # volta
-rodar testes/teste_fase3_1.sql
-for f in fase3_2_*.sql; do
-  [ -e "$f" ] || continue
-  case "$f" in *desfazer*) continue ;; esac
-  rodar "$f"
-  rodar "$f"                        # idempotente
-  rodar testes/teste_fase3_2.sql
-  rodar fase3_2_desfazer.sql
-  rodar fase3_2_desfazer.sql
-  rodar "$f"                        # volta depois de desfeito
-  rodar testes/teste_fase3_2.sql
-done
-
-rodar fase3_3_ajustes_de_seguranca.sql
-rodar fase3_3_ajustes_de_seguranca.sql  # idempotente
-rodar testes/teste_fase3_3.sql
-rodar testes/teste_fase3_2.sql          # a 3.2 continua valendo por cima da 3.3
-rodar fase3_3_desfazer.sql
-rodar fase3_3_ajustes_de_seguranca.sql  # volta depois de desfeito
-rodar testes/teste_fase3_3.sql
-
-# Com a fase 3.2 aplicada, os desfazer que reabririam o banco se recusam sem mudar nada.
-for f in fase1_desfazer.sql fase2_desfazer.sql fase3_1_desfazer.sql; do
-  if rodar "$f" 2>"$TMP/erro"; then echo "ERRO: $f rodou com a fase 3.2 aplicada"; exit 1; fi
-  grep -q "Nada foi alterado" "$TMP/erro" || { cat "$TMP/erro"; exit 1; }
-done
-rodar testes/teste_fase3_3.sql
-
-rodar fase3_4_fim_do_app_antigo.sql
-rodar fase3_4_fim_do_app_antigo.sql     # idempotente
-rodar testes/teste_fase3_4.sql
-rodar fase3_4_desfazer.sql
-rodar fase3_4_fim_do_app_antigo.sql     # volta depois de desfeito
-rodar testes/teste_fase3_4.sql
+rodar testes/teste_banco.sql
 
 $PSQL -X -q -d postgres -c "drop database $BANCO"
 echo "Tudo certo."

@@ -64,7 +64,7 @@ function clearStatus() {
 //
 // Cada pessoa do laboratório tem e-mail e senha próprios, criados no painel do
 // Supabase (Authentication > Users > Invite) e marcados com papel "laboratorio"
-// (ver supabase/fase3_1_papel_laboratorio.sql). Pacientes também têm conta, criada
+// (ver supabase/conta_laboratorio.sql). Pacientes também têm conta, criada
 // pelo app; as regras do banco só deixam enviar exame quem tem o papel. A checagem
 // abaixo só evita que um paciente veja um painel que não funcionaria para ele.
 // ---------------------------------------------------------------------------
