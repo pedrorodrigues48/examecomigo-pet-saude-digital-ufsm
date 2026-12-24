@@ -78,7 +78,7 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
-      - name: Aplicar as fases e testar
+      - name: Criar o banco e testar
         env:
           PGPASSWORD: teste
           PSQL: psql -h localhost -U postgres

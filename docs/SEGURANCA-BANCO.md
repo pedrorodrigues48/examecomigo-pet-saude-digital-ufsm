@@ -8,7 +8,7 @@ Como os dados ficam protegidos hoje e o que ainda falta. Os dados são de saúde
   `manter-supabase-ativo.yml` evita que o projeto pause por falta de uso.
 - **Laboratório.** Só conta marcada como laboratório (`app_metadata.papel = 'laboratorio'`) envia exame e
   PDF. O portal recusa entrar com outra conta. Conta nova do laboratório: convidar em
-  **Authentication > Users > Invite** e rodar `fase3_1_papel_laboratorio.sql` com o e-mail dela.
+  **Authentication > Users > Invite** e rodar `supabase/conta_laboratorio.sql` com o e-mail dela.
 - **Paciente.** Entra no app com e-mail e senha. A conta fica ligada a um código secreto de 28
   caracteres (140 bits), que o laboratório usa para enviar exames. O banco guarda o SHA-256 do código
   em `exames`; o código em texto fica só em `contas_paciente`, que só o dono lê.
@@ -25,19 +25,15 @@ Como os dados ficam protegidos hoje e o que ainda falta. Os dados são de saúde
 
 ## Arquivos SQL
 
-Aplicados em produção, nesta ordem. Cada um tem um `_desfazer`; os que reabririam o banco se recusam a
-rodar quando já há uma fase posterior. Testes: `bash supabase/testes/rodar.sh` (também no CI).
-
 | Arquivo | O que faz |
 | --- | --- |
-| `fase1_so_laboratorio_envia.sql` | Só conta logada envia exame e PDF |
-| `fase2_1_preparar.sql` / `fase2_2_fechar.sql` | Código secreto do paciente, bucket privado, fim da leitura pública |
-| `fase3_1_papel_laboratorio.sql` | Só conta de laboratório envia |
-| `fase3_2_contas_e_compartilhamento.sql` | Conta do paciente, caixa de exames, compartilhamento com o médico |
-| `fase3_3_ajustes_de_seguranca.sql` | Ajustes da revisão de 17/12/2026 e bucket `backups` |
-| `fase3_4_fim_do_app_antigo.sql` | Tira a leitura pelo código sem login (app 2.0.0) e o ID antigo de 6 dígitos. **Ainda não aplicado** |
+| `supabase/banco.sql` | O banco inteiro: tabelas, funções, regras de acesso e buckets. Para criar um projeto **novo**; em produção já está aplicado |
+| `supabase/conta_laboratorio.sql` | Marca uma conta como laboratório. Rodar a cada conta nova |
 
-Rodar no SQL Editor do Supabase. Cada arquivo roda numa transação e pode rodar mais de uma vez.
+Rodar no SQL Editor do Supabase. Testes: `bash supabase/testes/rodar.sh` (também no CI).
+
+Para mudar o banco: rode só o comando da mudança em produção e atualize o `banco.sql` junto, para
+os dois continuarem iguais.
 
 ## API (Vercel)
 

@@ -1,61 +1,114 @@
--- MedCloud - FASE 3, passo 2: conta do paciente, caixa de exames e compartilhamento com o médico
+-- ExameComigo - banco inteiro, do zero
 --
--- Regra (LGPD, decisão de 08/12/2026): o servidor NÃO guarda exames. Ele só os segura em trânsito:
---   (a) exame do laboratório fica até o app do paciente baixar e confirmar (aí a linha e o PDF são
---       apagados), com limite de 30 dias para exame de código ligado a uma conta (o limite para
---       quem ainda usa o app 2.0.0, sem conta, liga junto com o fechamento do app antigo);
---   (b) compartilhamento com o médico existe só por 30 minutos.
--- Os exames ficam no celular do paciente e no Google Drive dele.
+-- Recria num projeto NOVO e vazio do Supabase tudo o que está em produção: tabelas, funções,
+-- regras de acesso e buckets. Não traz dados. Em produção já está aplicado: não rode lá (se rodar,
+-- para no primeiro comando sem mudar nada, porque o schema medcloud já existe).
 --
--- O que este arquivo cria:
---   * public.contas_paciente: conta (Supabase Auth) -> código do paciente. Só o dono lê a linha.
---     Ao trocar de celular, entrar na conta devolve o código;
---   * funções para o paciente logado: ligar o código à conta, trocar o código, listar os exames
---     pendentes, pedir o PDF, confirmar o recebimento, apagar a conta;
---   * compartilhamento com o médico: o app cifra os exames no celular (AES-GCM, chave tirada de um
---     código curto que só o paciente e o médico veem). O banco guarda só o SHA-256 do identificador
---     de busca, o caminho do arquivo cifrado e a validade. Cada abertura fica registrada;
---   * fila de arquivos para apagar (o banco não apaga arquivo do storage; a API apaga com a chave
---     secreta) e a limpeza diária (limpar_expirados), chamada pela API.
+-- Como usar: cole no SQL Editor do Supabase e rode (tudo numa transação). Depois, crie a conta do
+-- laboratório e rode supabase/conta_laboratorio.sql.
 --
--- Por que o código fica em texto (e não cifrado) em contas_paciente:
---   * a conta precisa devolver o código num celular novo, então ele tem de ser recuperável; um hash
---     não serve;
---   * cifrar dentro do próprio banco (chave no banco) não protege de quem lê o banco, e quem lê o
---     banco já vê os exames pendentes, que estão ao lado. Cifrar com uma chave fora do banco
---     (variável da Vercel) cria mais um segredo para a equipe manter; se ele se perder, ninguém
---     recupera o código;
---   * o que isso expõe a quem lê o banco (chave secreta, SQL Editor, backup): a ligação e-mail ->
---     código -> exames pendentes, ou seja, deixa de ser pseudônimo. Está no aviso de privacidade;
---   * o que limita o estrago: só o dono lê a linha (RLS); o servidor só tem exames em trânsito
---     (máx. 30 dias); o backup semanal é cifrado (age); trocar_meu_codigo() troca um código vazado;
---     e, quando o app 2.0.0 sair de uso, fechar exames_do_paciente(codigo) para anon faz do código
---     só um endereço (ver docs/SEGURANCA-BANCO.md).
+-- Regra (LGPD): o servidor NÃO guarda exames, só os segura em trânsito:
+--   * exame do laboratório fica até o app do paciente baixar e confirmar, no máximo 30 dias;
+--   * compartilhamento com o médico existe só por 30 minutos, e cifrado no celular do paciente.
 --
--- Não muda nada para o app 2.0.0 (sem conta): exames_do_paciente(codigo) e liberar_laudo seguem iguais,
--- e os exames de código sem conta não entram no limite de 30 dias (ver medcloud.config).
--- Pré-requisitos: fase2_1_preparar.sql e fase3_1_papel_laboratorio.sql aplicados.
--- Rodar no SQL Editor do Supabase. Tudo numa transação: ou aplica tudo, ou nada.
--- Para desfazer: supabase/fase3_2_desfazer.sql
+-- O schema "public" é o que o app, o portal e a API chamam. O "medcloud" é interno, sem acesso de fora.
+-- Explicação completa em docs/SEGURANCA-BANCO.md.
 
 begin;
 
-do $$
-begin
-  if to_regprocedure('medcloud.hash_codigo(text)') is null then
-    raise exception 'Aplique antes supabase/fase2_1_preparar.sql.';
-  end if;
-  if not exists (select 1 from pg_policies
-                  where schemaname = 'public' and tablename = 'exames'
-                    and policyname = 'laboratorio insere exames' and with_check ~ 'laboratorio') then
-    raise exception 'Aplique antes supabase/fase3_1_papel_laboratorio.sql.';
-  end if;
-end
+create schema medcloud;
+revoke all on schema medcloud from public;
+
+-- 1) Funções de apoio, usadas pelas tabelas e pelo gatilho ------------------------------------------
+
+-- Código do paciente: 28 caracteres em base32 Crockford (140 bits), gerado no app.
+-- Mesma regra do app e do portal: maiúsculas, tira hífen/espaço, I e L viram 1, O vira 0.
+-- Devolve null se não for um código válido.
+create function medcloud.normalizar_codigo(p text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when v ~ '^[0-9A-HJKMNP-TV-Z]{28}$' then v end
+    from (select pg_catalog.translate(
+                   pg_catalog.regexp_replace(pg_catalog.upper(coalesce(p, '')), '[^0-9A-Z]', '', 'g'),
+                   'ILO', '110') as v) s
 $$;
 
--- 1) Conta do paciente -------------------------------------------------------------------------
+create function medcloud.hash_codigo(p_codigo_normalizado text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_codigo_normalizado, 'UTF8')), 'hex')
+$$;
 
-create table if not exists public.contas_paciente (
+-- url_laudo antigo é a URL pública inteira; o novo é só o caminho no bucket. Devolve sempre o caminho.
+create function medcloud.caminho_laudo(p text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select nullif(pg_catalog.split_part(
+           pg_catalog.regexp_replace(coalesce(p, ''), '^.*/storage/v1/object/(public|sign|authenticated)/laudos/', ''),
+           '?', 1), '')
+$$;
+
+-- Usuário e senha do PACS nunca ficam no banco: de cada item só passam os campos conhecidos, e
+-- "url" só se for https://. O paciente encontra o acesso no PDF.
+create function medcloud.item_sem_senha(e jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce((select pg_catalog.jsonb_object_agg(k, v)
+                     from pg_catalog.jsonb_each(e) as c(k, v)
+                    where k in ('tipo', 'nome', 'valor', 'uni', 'ref')
+                       or (k = 'url' and v #>> '{}' ~* '^https://')), '{}'::jsonb)
+$$;
+
+create function medcloud.sem_senha_pacs(p jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select case pg_catalog.jsonb_typeof(p)
+    when 'array' then coalesce(
+      (select pg_catalog.jsonb_agg(
+                case when pg_catalog.jsonb_typeof(e) = 'object' then medcloud.item_sem_senha(e) else e end
+              order by ord)
+         from pg_catalog.jsonb_array_elements(p) with ordinality as t(e, ord)),
+      '[]'::jsonb)
+    when 'object' then medcloud.item_sem_senha(p)
+    else null  -- texto solto ou número: o portal nunca manda; não dá para saber o que tem dentro
+  end
+$$;
+
+-- 2) Tabelas ---------------------------------------------------------------------------------------
+
+-- Exames em trânsito. O laboratório manda o código em paciente_id; o gatilho guarda só o hash em
+-- paciente_hash e deixa paciente_id nulo.
+create table public.exames (
+  id bigint generated by default as identity primary key,
+  created_at timestamptz not null default now(),
+  paciente_id text,
+  categoria text,
+  nome_arquivo text,
+  url_laudo text,                           -- caminho do PDF no bucket laudos
+  dados_estruturados jsonb,
+  paciente_hash text                        -- SHA-256 do código do paciente
+);
+create index exames_paciente_hash_idx on public.exames (paciente_hash);
+create index exames_codigo_novo_criado_idx on public.exames (created_at) where paciente_hash is not null;
+
+-- Conta do paciente (Supabase Auth) -> código. O código fica em texto porque a conta precisa
+-- devolvê-lo num celular novo. Só o dono lê a linha.
+create table public.contas_paciente (
   usuario_id uuid primary key references auth.users (id) on delete cascade,
   codigo text not null check (codigo ~ '^[0-9A-HJKMNP-TV-Z]{28}$'),
   paciente_hash text generated always as (medcloud.hash_codigo(codigo)) stored unique,
@@ -64,22 +117,26 @@ create table if not exists public.contas_paciente (
 comment on table public.contas_paciente is
   'Conta do paciente -> código. Só o dono lê (RLS); escrita só pelas funções vincular_codigo e trocar_meu_codigo.';
 
-alter table public.contas_paciente enable row level security;
-drop policy if exists "paciente le a propria conta" on public.contas_paciente;
-create policy "paciente le a propria conta"
-  on public.contas_paciente
-  for select
-  to authenticated
-  using (usuario_id = (select auth.uid()));
+create table medcloud.config (
+  chave text primary key,
+  valor boolean not null
+);
+insert into medcloud.config (chave, valor) values
+  ('exige_codigo_novo', true),              -- recusa o ID antigo de 6 dígitos
+  ('limite_30_dias_sem_conta', true);       -- os 30 dias valem também para código sem conta
 
--- O Supabase concede tudo em public a anon/authenticated; aqui fica só a leitura da própria linha.
-revoke all on public.contas_paciente from public, anon, authenticated;
-grant select on public.contas_paciente to authenticated;
-
--- 2) Tabelas internas (schema medcloud, fora da API) ------------------------------------------
+-- Registro de cada PDF aberto pelo paciente (180 dias).
+create table medcloud.acessos_laudo (
+  id bigint generated always as identity primary key,
+  exame_id text not null,
+  paciente_hash text not null,
+  aberto_em timestamptz not null default now()
+);
+create index acessos_laudo_aberto_em_idx on medcloud.acessos_laudo (aberto_em);
+create index acessos_laudo_paciente_hash_idx on medcloud.acessos_laudo (paciente_hash);
 
 -- Arquivos que a API precisa apagar do storage (o banco não apaga arquivo; a API usa a chave secreta).
-create table if not exists medcloud.arquivos_para_apagar (
+create table medcloud.arquivos_para_apagar (
   id bigint generated always as identity primary key,
   bucket text not null check (bucket in ('laudos', 'compartilhamentos')),
   caminho text not null,
@@ -87,7 +144,7 @@ create table if not exists medcloud.arquivos_para_apagar (
   unique (bucket, caminho)
 );
 
-create table if not exists medcloud.compartilhamentos (
+create table medcloud.compartilhamentos (
   id uuid primary key default gen_random_uuid(),
   usuario_id uuid not null references auth.users (id) on delete cascade,
   busca_hash text not null,                 -- SHA-256 do identificador de busca (nunca o código)
@@ -97,61 +154,51 @@ create table if not exists medcloud.compartilhamentos (
   leituras integer not null default 0
 );
 -- Sem "unique" de propósito: um erro de chave duplicada contaria a quem tenta que o código existe.
-create index if not exists compartilhamentos_busca_idx on medcloud.compartilhamentos (busca_hash);
-create index if not exists compartilhamentos_usuario_idx on medcloud.compartilhamentos (usuario_id);
-create index if not exists compartilhamentos_expira_idx on medcloud.compartilhamentos (expira_em);
+create index compartilhamentos_busca_idx on medcloud.compartilhamentos (busca_hash);
+create index compartilhamentos_usuario_idx on medcloud.compartilhamentos (usuario_id);
+create index compartilhamentos_expira_idx on medcloud.compartilhamentos (expira_em);
 
 -- Registro (LGPD): quando cada compartilhamento foi criado, aberto e encerrado. O paciente vê o dele.
-create table if not exists medcloud.eventos_compartilhamento (
+create table medcloud.eventos_compartilhamento (
   id bigint generated always as identity primary key,
   usuario_id uuid not null references auth.users (id) on delete cascade,
   compartilhamento_id uuid not null,
   evento text not null check (evento in ('criado', 'aberto', 'encerrado')),
   em timestamptz not null default now()
 );
-create index if not exists eventos_compartilhamento_usuario_idx on medcloud.eventos_compartilhamento (usuario_id, em);
-create index if not exists eventos_compartilhamento_em_idx on medcloud.eventos_compartilhamento (em);
+create index eventos_compartilhamento_usuario_idx on medcloud.eventos_compartilhamento (usuario_id, em);
+create index eventos_compartilhamento_em_idx on medcloud.eventos_compartilhamento (em);
 
 -- Tentativas erradas de abrir compartilhamento, por origem (hash do IP, feito pela API). Guardado 1 dia.
-create table if not exists medcloud.tentativas_compartilhamento (
+create table medcloud.tentativas_compartilhamento (
   origem text not null,
   em timestamptz not null default now()
 );
-create index if not exists tentativas_compartilhamento_idx on medcloud.tentativas_compartilhamento (origem, em);
-create index if not exists tentativas_compartilhamento_em_idx on medcloud.tentativas_compartilhamento (em);
+create index tentativas_compartilhamento_idx on medcloud.tentativas_compartilhamento (origem, em);
+create index tentativas_compartilhamento_em_idx on medcloud.tentativas_compartilhamento (em);
 
 -- Códigos que saíram de uma conta (trocados ou de conta apagada). Ninguém liga de novo: o
 -- laboratório ainda pode mandar exame para eles, e quem soubesse o código receberia.
-create table if not exists medcloud.codigos_aposentados (
+create table medcloud.codigos_aposentados (
   paciente_hash text primary key,
   desde timestamptz not null default now()
 );
 
--- Para a limpeza e para apagar a conta.
-create index if not exists acessos_laudo_paciente_hash_idx on medcloud.acessos_laudo (paciente_hash);
-create index if not exists exames_codigo_novo_criado_idx on public.exames (created_at) where paciente_hash is not null;
 
--- Limite de 30 dias também para exame de código SEM conta (app 2.0.0). Desligado até o app antigo
--- sair de uso: quem usa o 2.0.0 lê os exames do servidor e nunca confirma o recebimento.
-insert into medcloud.config (chave, valor) values ('limite_30_dias_sem_conta', false)
-  on conflict (chave) do nothing;
+-- 3) Funções internas --------------------------------------------------------------------------------
 
-alter table medcloud.arquivos_para_apagar enable row level security;
-alter table medcloud.compartilhamentos enable row level security;
-alter table medcloud.eventos_compartilhamento enable row level security;
-alter table medcloud.tentativas_compartilhamento enable row level security;
-alter table medcloud.codigos_aposentados enable row level security;
-
--- 3) Bucket privado para os pacotes cifrados. Sem regra de storage: só links assinados pela API.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('compartilhamentos', 'compartilhamentos', false, 20971520, array['application/octet-stream'])
-on conflict (id) do update
-  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
-
--- 4) Funções internas ------------------------------------------------------------------------
+-- Sem a linha em medcloud.config, vale a regra mais segura.
+create function medcloud.exige_codigo_novo()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce((select c.valor from medcloud.config c where c.chave = 'exige_codigo_novo'), true)
+$$;
 
 -- Hash do código da conta de quem está logado (null se não tem conta).
-create or replace function medcloud.meu_paciente_hash()
+create function medcloud.meu_paciente_hash()
 returns text
 language sql
 stable
@@ -161,7 +208,7 @@ as $$
   select c.paciente_hash from public.contas_paciente c where c.usuario_id = (select auth.uid())
 $$;
 
-create or replace function medcloud.agendar_apagar(p_bucket text, p_caminho text)
+create function medcloud.agendar_apagar(p_bucket text, p_caminho text)
 returns bigint
 language sql
 volatile
@@ -174,7 +221,7 @@ as $$
   returning id
 $$;
 
-create or replace function medcloud.exige_paciente_logado()
+create function medcloud.exige_paciente_logado()
 returns uuid
 language plpgsql
 stable
@@ -193,9 +240,62 @@ begin
 end
 $$;
 
+create function medcloud.codigo_aposentado(p_codigo_normalizado text)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from medcloud.codigos_aposentados a
+                  where a.paciente_hash = medcloud.hash_codigo(p_codigo_normalizado))
+$$;
+
+-- 4) Gatilhos ---------------------------------------------------------------------------------------
+
+-- SECURITY DEFINER nos três: usam funções e tabelas internas que quem dispara não alcança.
+
+-- Exame enviado pelo laboratório: troca o código pelo hash e tira usuário e senha do PACS.
+create function medcloud.exames_antes_de_gravar()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_codigo text;
+begin
+  new.paciente_hash := null;  -- nunca aceita hash vindo de fora
+  if new.paciente_id is not null then
+    v_codigo := medcloud.normalizar_codigo(new.paciente_id);
+    if v_codigo is not null then
+      new.paciente_hash := medcloud.hash_codigo(v_codigo);
+      new.paciente_id := null;
+      -- Exame do código novo: o PDF tem de ser um caminho do portal novo (UUID), nunca outro laudo.
+      if new.url_laudo is not null and new.url_laudo !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$' then
+        raise exception 'caminho_laudo_invalido';
+      end if;
+    elsif medcloud.exige_codigo_novo() or new.paciente_id !~ '^\d{5,10}$' then
+      raise exception 'codigo_paciente_invalido'
+        using hint = 'Use o código do paciente mostrado no app (28 letras e números).';
+    end if;
+  elsif medcloud.exige_codigo_novo() then
+    raise exception 'codigo_paciente_invalido';
+  end if;
+
+  if new.dados_estruturados is not null then
+    new.dados_estruturados := medcloud.sem_senha_pacs(new.dados_estruturados::jsonb);
+  end if;
+  return new;
+end
+$$;
+
+create trigger exames_antes_de_gravar
+  before insert on public.exames
+  for each row execute function medcloud.exames_antes_de_gravar();
+
 -- Qualquer compartilhamento apagado (encerrado, vencido, conta apagada, login apagado no painel)
 -- manda o arquivo cifrado para a fila.
-create or replace function medcloud.compartilhamento_apagado()
+create function medcloud.compartilhamento_apagado()
 returns trigger
 language plpgsql
 security definer
@@ -207,26 +307,32 @@ begin
 end
 $$;
 
-drop trigger if exists compartilhamento_apagado on medcloud.compartilhamentos;
 create trigger compartilhamento_apagado
   before delete on medcloud.compartilhamentos
   for each row execute function medcloud.compartilhamento_apagado();
 
-create or replace function medcloud.codigo_aposentado(p_codigo_normalizado text)
-returns boolean
-language sql
-stable
+-- Conta apagada por qualquer caminho (app, painel, cascata de auth.users): aposenta o código.
+create function medcloud.conta_apagada()
+returns trigger
+language plpgsql
+security definer
 set search_path = ''
 as $$
-  select exists (select 1 from medcloud.codigos_aposentados a
-                  where a.paciente_hash = medcloud.hash_codigo(p_codigo_normalizado))
+begin
+  insert into medcloud.codigos_aposentados (paciente_hash) values (old.paciente_hash) on conflict do nothing;
+  return old;
+end
 $$;
 
--- 5) Funções do paciente logado (chave publicável + login) ---------------------------------------
+create trigger conta_apagada
+  before delete on public.contas_paciente
+  for each row execute function medcloud.conta_apagada();
+
+-- 5) Funções do paciente logado (chave publicável + login) ----------------------------------------
 
 -- Liga um código à conta. Se a conta já tem código, devolve o dela (o app passa a usar esse).
 -- Código já ligado a outra conta: erro codigo_ja_vinculado (o app gera um código novo).
-create or replace function public.vincular_codigo(p_codigo text)
+create function public.vincular_codigo(p_codigo text)
 returns text
 language plpgsql
 volatile
@@ -263,7 +369,7 @@ end
 $$;
 
 -- Troca o código da conta (ex.: o código vazou). Os exames pendentes passam para o código novo.
-create or replace function public.trocar_meu_codigo(p_novo text)
+create function public.trocar_meu_codigo(p_novo text)
 returns text
 language plpgsql
 volatile
@@ -298,7 +404,7 @@ end
 $$;
 
 -- Exames que chegaram para o código da conta e ainda não foram confirmados.
-create or replace function public.meus_exames_pendentes()
+create function public.meus_exames_pendentes()
 returns table (
   id text,
   categoria text,
@@ -325,7 +431,7 @@ as $$
 $$;
 
 -- Caminho do PDF de um exame pendente da conta (a API assina com validade curta). Registra o acesso.
-create or replace function public.liberar_meu_laudo(p_exame_id text)
+create function public.liberar_meu_laudo(p_exame_id text)
 returns text
 language plpgsql
 volatile
@@ -355,7 +461,7 @@ $$;
 
 -- O app já salvou os exames no celular: apaga as linhas e põe os PDFs na fila para a API apagar.
 -- Devolve os itens da fila, para a API apagar na hora (o que sobrar, a limpeza diária apaga).
-create or replace function public.confirmar_recebimento(p_exame_ids text[])
+create function public.confirmar_recebimento(p_exame_ids text[])
 returns table (fila_id bigint, bucket text, caminho text)
 language plpgsql
 volatile
@@ -392,7 +498,7 @@ $$;
 
 -- Cria um compartilhamento de 30 minutos. p_busca: identificador de busca (64 hex) que o app tira
 -- do código curto; o banco guarda só o SHA-256 dele. A API cria o link de envio do arquivo cifrado.
-create or replace function public.criar_compartilhamento(p_busca text)
+create function public.criar_compartilhamento(p_busca text)
 returns table (id uuid, caminho text, expira_em timestamptz)
 language plpgsql
 volatile
@@ -431,7 +537,7 @@ end
 $$;
 
 -- O paciente encerra antes da hora. Devolve o arquivo cifrado para a API apagar.
-create or replace function public.encerrar_compartilhamento(p_id uuid)
+create function public.encerrar_compartilhamento(p_id uuid)
 returns table (fila_id bigint, bucket text, caminho text)
 language plpgsql
 volatile
@@ -459,7 +565,7 @@ end
 $$;
 
 -- Compartilhamentos ativos e histórico (180 dias) do paciente: quando criou, quando o médico abriu.
-create or replace function public.meus_compartilhamentos()
+create function public.meus_compartilhamentos()
 returns table (compartilhamento_id uuid, evento text, em timestamptz, expira_em timestamptz, ativo boolean)
 language sql
 stable
@@ -476,7 +582,7 @@ $$;
 
 -- Apaga tudo do paciente no servidor: exames pendentes, compartilhamentos, registro e a ligação
 -- do código. Devolve o id do usuário para a API apagar o login (Authentication) com a chave secreta.
-create or replace function public.apagar_minha_conta()
+create function public.apagar_minha_conta()
 returns uuid
 language plpgsql
 volatile
@@ -509,7 +615,7 @@ $$;
 
 -- O médico abre um compartilhamento. p_origem: hash do IP feito pela API (limite de tentativas).
 -- situacao: 'ok', 'nao_encontrado' (não existe, expirou ou passou do limite de leituras) ou 'bloqueado'.
-create or replace function public.abrir_compartilhamento(p_busca text, p_origem text)
+create function public.abrir_compartilhamento(p_busca text, p_origem text)
 returns table (situacao text, caminho text, expira_em timestamptz)
 language plpgsql
 volatile
@@ -556,7 +662,7 @@ end
 $$;
 
 -- Limpeza diária (cron da Vercel -> API). Põe os arquivos na fila e apaga as linhas vencidas.
-create or replace function public.limpar_expirados()
+create function public.limpar_expirados()
 returns jsonb
 language plpgsql
 volatile
@@ -601,7 +707,7 @@ end
 $$;
 
 -- Fila: a API pega até p_limite arquivos, apaga do storage e avisa com arquivos_apagados.
-create or replace function public.arquivos_para_apagar(p_limite integer default 100)
+create function public.arquivos_para_apagar(p_limite integer default 100)
 returns table (fila_id bigint, bucket text, caminho text)
 language sql
 stable
@@ -614,7 +720,7 @@ as $$
    limit least(greatest(coalesce(p_limite, 100), 1), 1000)
 $$;
 
-create or replace function public.arquivos_apagados(p_fila_ids bigint[])
+create function public.arquivos_apagados(p_fila_ids bigint[])
 returns integer
 language sql
 volatile
@@ -627,63 +733,89 @@ as $$
   select count(*)::integer from apagados
 $$;
 
--- 7) Permissões: o Postgres dá EXECUTE a todos por padrão; aqui fica só o necessário.
-revoke all on all functions in schema medcloud from public, anon, authenticated;
+-- 7) Buckets, todos privados ----------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+  ('laudos', 'laudos', false, 10485760, array['application/pdf']),                               -- 10 MB
+  ('compartilhamentos', 'compartilhamentos', false, 20971520, array['application/octet-stream']),  -- 20 MB
+  ('backups', 'backups', false, 52428800, array['application/octet-stream']);                    -- 50 MB
+
+-- 8) Regras de acesso (RLS) ------------------------------------------------------------------------
+-- Tabela sem regra fica fechada para fora. Buckets compartilhamentos e backups também: só a API usa.
+
+alter table public.exames enable row level security;
+alter table public.contas_paciente enable row level security;
+alter table medcloud.config enable row level security;
+alter table medcloud.acessos_laudo enable row level security;
+alter table medcloud.arquivos_para_apagar enable row level security;
+alter table medcloud.compartilhamentos enable row level security;
+alter table medcloud.eventos_compartilhamento enable row level security;
+alter table medcloud.tentativas_compartilhamento enable row level security;
+alter table medcloud.codigos_aposentados enable row level security;
+
+-- Só conta marcada como laboratório (supabase/conta_laboratorio.sql) envia exame e PDF.
+create policy "laboratorio insere exames"
+  on public.exames
+  for insert
+  to authenticated
+  with check (((select auth.jwt()) -> 'app_metadata' ->> 'papel') = 'laboratorio');
+
+create policy "laboratorio envia laudos"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (bucket_id = 'laudos'
+              and ((select auth.jwt()) -> 'app_metadata' ->> 'papel') = 'laboratorio');
+
+create policy "paciente le a propria conta"
+  on public.contas_paciente
+  for select
+  to authenticated
+  using (usuario_id = (select auth.uid()));
+
+-- 9) Permissões ------------------------------------------------------------------------------------
+-- O Postgres e o Supabase liberam tudo por padrão; aqui sai tudo e volta só o necessário.
+
 revoke all on all tables in schema medcloud from public, anon, authenticated;
+revoke all on all functions in schema medcloud from public, anon, authenticated;
 
-do $$
-declare
-  v_funcao text;
-begin
-  foreach v_funcao in array array[
-    'public.vincular_codigo(text)', 'public.trocar_meu_codigo(text)', 'public.meus_exames_pendentes()',
-    'public.liberar_meu_laudo(text)', 'public.confirmar_recebimento(text[])',
-    'public.criar_compartilhamento(text)', 'public.encerrar_compartilhamento(uuid)',
-    'public.meus_compartilhamentos()', 'public.apagar_minha_conta()',
-    'public.abrir_compartilhamento(text, text)', 'public.limpar_expirados()',
-    'public.arquivos_para_apagar(integer)', 'public.arquivos_apagados(bigint[])']
-  loop
-    execute format('revoke all on function %s from public, anon, authenticated', v_funcao);
-  end loop;
+revoke all on public.exames, public.contas_paciente from public, anon, authenticated;
+grant insert on public.exames to authenticated;
+grant select on public.contas_paciente to authenticated;
 
-  foreach v_funcao in array array[
-    'public.vincular_codigo(text)', 'public.trocar_meu_codigo(text)', 'public.meus_exames_pendentes()',
-    'public.liberar_meu_laudo(text)', 'public.confirmar_recebimento(text[])',
-    'public.criar_compartilhamento(text)', 'public.encerrar_compartilhamento(uuid)',
-    'public.meus_compartilhamentos()', 'public.apagar_minha_conta()']
-  loop
-    execute format('grant execute on function %s to authenticated', v_funcao);
-  end loop;
+revoke all on function
+  public.vincular_codigo(text),
+  public.trocar_meu_codigo(text),
+  public.meus_exames_pendentes(),
+  public.liberar_meu_laudo(text),
+  public.confirmar_recebimento(text[]),
+  public.criar_compartilhamento(text),
+  public.encerrar_compartilhamento(uuid),
+  public.meus_compartilhamentos(),
+  public.apagar_minha_conta(),
+  public.abrir_compartilhamento(text, text),
+  public.limpar_expirados(),
+  public.arquivos_para_apagar(integer),
+  public.arquivos_apagados(bigint[])
+  from public, anon, authenticated;
 
-  foreach v_funcao in array array[
-    'public.abrir_compartilhamento(text, text)', 'public.limpar_expirados()',
-    'public.arquivos_para_apagar(integer)', 'public.arquivos_apagados(bigint[])']
-  loop
-    execute format('grant execute on function %s to service_role', v_funcao);
-  end loop;
-end
-$$;
+grant execute on function
+  public.vincular_codigo(text),
+  public.trocar_meu_codigo(text),
+  public.meus_exames_pendentes(),
+  public.liberar_meu_laudo(text),
+  public.confirmar_recebimento(text[]),
+  public.criar_compartilhamento(text),
+  public.encerrar_compartilhamento(uuid),
+  public.meus_compartilhamentos(),
+  public.apagar_minha_conta()
+  to authenticated;
 
--- 8) Confere que nenhuma regra de storage deixa ler ou gravar no bucket novo de fora.
-do $$
-declare
-  v_nomes text;
-begin
-  select string_agg(policyname, ', ') into v_nomes
-    from pg_policies
-   where schemaname = 'storage' and tablename = 'objects'
-     and roles && array['anon', 'authenticated', 'public']::name[]
-     and (coalesce(qual, '') || coalesce(with_check, '') ~ 'compartilhamentos'
-          or coalesce(qual, '') || coalesce(with_check, '') !~ 'bucket_id');
-  if v_nomes is not null then
-    raise exception 'Há regra de storage que alcança o bucket compartilhamentos: %. Revise antes de aplicar.', v_nomes;
-  end if;
-end
-$$;
+grant execute on function
+  public.abrir_compartilhamento(text, text),
+  public.limpar_expirados(),
+  public.arquivos_para_apagar(integer),
+  public.arquivos_apagados(bigint[])
+  to service_role;
 
 commit;
-
--- Conferência depois de aplicar:
---   select * from public.meus_exames_pendentes();               -- no SQL Editor (sem login): vazio
---   select id, public, file_size_limit from storage.buckets;    -- compartilhamentos: privado, 20 MB
---   select public.limpar_expirados();                            -- {"exames": 0, ...}

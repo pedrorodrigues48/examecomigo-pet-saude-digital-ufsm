@@ -42,7 +42,7 @@ No repositório: **Settings > Secrets and variables > Actions > New repository s
 | `AGE_PUBLIC_KEY` | a chave pública `age1...` do passo 1 |
 | `SUPABASE_SECRET_KEY` | a chave secreta (`sb_secret_...`), a mesma da Vercel. Só grava no bucket |
 
-O bucket `backups` é criado por `supabase/fase3_3_ajustes_de_seguranca.sql` (rode antes).
+O bucket `backups` é criado por `supabase/banco.sql`.
 
 ### 4. Testar
 

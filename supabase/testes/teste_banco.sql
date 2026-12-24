@@ -1,18 +1,40 @@
--- Fase 3.2: conta do paciente, caixa de exames, compartilhamento com o médico e limpeza.
--- Roda depois de aplicar a fase (e de novo depois de desfazer e reaplicar): começa limpando.
+-- Testes do banco.sql, depois de marcar lab@teste.br com conta_laboratorio.sql.
+\set lab '00000000-0000-0000-0000-00000000000a'
+\set pac '00000000-0000-0000-0000-0000000000b1'
+
+-- ===== Só conta marcada como laboratório envia exame e PDF =====
+
+select teste.igual((select raw_app_meta_data ->> 'papel' from auth.users where email = 'lab@teste.br'),
+                   'laboratorio', 'marca do laboratório');
+select teste.igual((select raw_app_meta_data ->> 'papel' from auth.users where email = 'paciente1@teste.br'),
+                   null::text, 'paciente sem marca');
+
+-- Paciente logado: não insere exame nem PDF.
+begin;
+select teste.entrar('authenticated', :'pac');
+select teste.espera_erro($$insert into public.exames (paciente_id, categoria) values ('0123456789ABCDEFGHJKMNPQRSTV', 'Lab')$$,
+                         'row-level security');
+select teste.espera_erro($$insert into storage.objects (bucket_id, name) values ('laudos', 'x.pdf')$$,
+                         'row-level security');
+-- Marca em user_metadata (o usuário consegue mudar) não vale.
+select teste.entrar('authenticated', :'pac', '{}');
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000b1","user_metadata":{"papel":"laboratorio"}}', true);
+select teste.espera_erro($$insert into public.exames (paciente_id) values ('0123456789ABCDEFGHJKMNPQRSTV')$$,
+                         'row-level security');
+rollback;
+
+-- Laboratório: insere exame e PDF.
+begin;
+select teste.entrar('authenticated', :'lab', '{"papel":"laboratorio"}');
+insert into public.exames (paciente_id, categoria, url_laudo)
+values ('0123456789ABCDEFGHJKMNPQRSTV', 'Lab', '11111111-2222-3333-4444-555555555555.pdf');
+insert into storage.objects (bucket_id, name) values ('laudos', '11111111-2222-3333-4444-555555555555.pdf');
+rollback;
+
+-- ===== Conta do paciente, caixa de exames, compartilhamento e limpeza =====
 --
 -- Códigos de teste (28 caracteres válidos): C1 = 28 'A', C2 = 28 'B', C3 = 28 'C'.
 -- Usuários: lab ...0a (laboratório), paciente 1 ...b1, paciente 2 ...b2.
-
-delete from auth.users where email = 'paciente3@teste.br';
-delete from public.contas_paciente;
-delete from public.exames;
-delete from medcloud.compartilhamentos;      -- antes da fila: o gatilho põe os pacotes nela
-delete from medcloud.arquivos_para_apagar;
-delete from medcloud.eventos_compartilhamento;
-delete from medcloud.tentativas_compartilhamento;
-delete from medcloud.codigos_aposentados;
-update medcloud.config set valor = false where chave = 'limite_30_dias_sem_conta';
 
 -- O laboratório envia: 2 exames para C1 (um com PDF), 1 para C2 (com PDF).
 begin;
@@ -31,8 +53,6 @@ select teste.espera_erro($$select * from public.contas_paciente$$, 'permission d
 select teste.espera_erro($$select public.vincular_codigo('AAAAAAAAAAAAAAAAAAAAAAAAAAAA')$$, 'permission denied');
 select teste.espera_erro($$select * from public.meus_exames_pendentes()$$, 'permission denied');
 select teste.espera_erro($$select * from public.abrir_compartilhamento(repeat('a', 64), 'x')$$, 'permission denied');
--- O caminho do app 2.0.0 continua igual.
-select teste.igual((select count(*) from public.exames_do_paciente('AAAAAAAAAAAAAAAAAAAAAAAAAAAA')), 2::bigint, 'app 2.0.0 lê pelo código');
 rollback;
 
 -- Ligar código à conta.
@@ -165,9 +185,8 @@ select teste.entrar('service_role');
 select teste.igual((select situacao from public.abrir_compartilhamento(repeat('b', 64), 'origem-teste-4')), 'nao_encontrado', 'vencido não abre');
 rollback;
 
--- Exame de código novo com mais de 30 dias: a limpeza apaga e põe o PDF na fila. ID antigo fica.
+-- Exame com mais de 30 dias: a limpeza apaga e põe o PDF na fila, com ou sem conta. ID antigo fica.
 update public.exames set created_at = now() - interval '31 days' where url_laudo like '2222%';
--- Código sem conta (app 2.0.0) com 31 dias: fica, até ligar o limite para quem não tem conta.
 begin;
 select teste.entrar('authenticated', '00000000-0000-0000-0000-00000000000a', '{"papel":"laboratorio"}');
 insert into public.exames (paciente_id, categoria) values ('EEEEEEEEEEEEEEEEEEEEEEEEEEEE', 'Lab');
@@ -181,7 +200,7 @@ insert into medcloud.tentativas_compartilhamento (origem, em) values ('origem-ve
 begin;
 select teste.entrar('service_role');
 create temp table limpeza on commit drop as select public.limpar_expirados() as r;
-select teste.igual((select (r ->> 'exames')::int from limpeza), 1, 'apagou o exame de 31 dias');
+select teste.igual((select (r ->> 'exames')::int from limpeza), 2, 'apagou os exames de 31 dias');
 select teste.igual((select (r ->> 'compartilhamentos')::int from limpeza), 1, 'apagou o compartilhamento vencido');
 select teste.igual((select count(*) from public.arquivos_para_apagar(100)), 4::bigint, 'fila: 2 PDFs + 2 pacotes');
 select teste.igual(public.arquivos_apagados(array(select fila_id from public.arquivos_para_apagar(100) where bucket = 'laudos')), 2,
@@ -190,11 +209,6 @@ select teste.igual((select count(*) from public.arquivos_para_apagar(100)), 2::b
 commit;
 select teste.igual((select count(*) from public.exames where paciente_id = '510004'), 1::bigint, 'ID antigo fica');
 select teste.igual((select count(*) from medcloud.tentativas_compartilhamento where origem = 'origem-velha'), 0::bigint, 'tentativas velhas somem');
-select teste.igual((select count(*) from public.exames where paciente_hash = medcloud.hash_codigo('EEEEEEEEEEEEEEEEEEEEEEEEEEEE')),
-                   1::bigint, 'exame de código sem conta (app 2.0.0) fica');
-update medcloud.config set valor = true where chave = 'limite_30_dias_sem_conta';
-select teste.igual((public.limpar_expirados() ->> 'exames')::int, 1, 'com o limite ligado, sai também');
-update medcloud.config set valor = false where chave = 'limite_30_dias_sem_conta';
 
 -- Origem vazia não vale (juntaria todo mundo num balde só).
 begin;
@@ -214,10 +228,7 @@ select teste.espera_erro($$select public.trocar_meu_codigo('AAAAAAAAAAAAAAAAAAAA
 select teste.igual(public.trocar_meu_codigo('cccc-cccc-cccc-cccc-cccc-cccc-cccc'), 'CCCCCCCCCCCCCCCCCCCCCCCCCCCC', 'troca o código');
 select teste.igual((select count(*) from public.meus_exames_pendentes()), 1::bigint, 'pendente foi junto');
 commit;
-begin;
-select teste.entrar('anon');
-select teste.igual((select count(*) from public.exames_do_paciente('BBBBBBBBBBBBBBBBBBBBBBBBBBBB')), 0::bigint, 'código velho não lê mais');
-rollback;
+
 
 -- Apagar a conta (LGPD): some tudo do paciente no servidor.
 begin;
@@ -258,3 +269,70 @@ select teste.igual((select count(*) from information_schema.role_table_grants
                      where table_schema = 'medcloud' and grantee in ('anon', 'authenticated', 'PUBLIC')), 0::bigint,
                    'medcloud fechado');
 select teste.igual((select public from storage.buckets where id = 'compartilhamentos'), false, 'bucket privado');
+
+-- ===== Proteções da tabela exames, do código e dos buckets =====
+
+-- Conta apagada por fora (painel, cascata de auth.users): o código é aposentado.
+begin;
+insert into auth.users (id, email, raw_app_meta_data)
+values ('00000000-0000-0000-0000-0000000000b3', 'paciente3@teste.br', '{}');
+insert into public.contas_paciente (usuario_id, codigo)
+values ('00000000-0000-0000-0000-0000000000b3', 'GGGGGGGGGGGGGGGGGGGGGGGGGGGG');
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000b3';
+select teste.igual((select count(*) from medcloud.codigos_aposentados
+                     where paciente_hash = medcloud.hash_codigo('GGGGGGGGGGGGGGGGGGGGGGGGGGGG')),
+                   1::bigint, 'conta apagada pelo painel aposenta o código');
+select teste.igual(medcloud.codigo_aposentado('GGGGGGGGGGGGGGGGGGGGGGGGGGGG'), true, 'código não volta a ser ligado');
+rollback;
+
+-- Sem a linha de configuração, o banco exige o código novo.
+begin;
+delete from medcloud.config where chave = 'exige_codigo_novo';
+select teste.igual(medcloud.exige_codigo_novo(), true, 'sem configuração exige o código novo');
+select teste.entrar('authenticated', :'lab', '{"papel":"laboratorio"}');
+select teste.espera_erro($$insert into public.exames (paciente_id, categoria) values ('510004', 'Lab')$$,
+                         'codigo_paciente_invalido');
+rollback;
+
+-- Usuário e senha do PACS saem em qualquer formato.
+select teste.igual(medcloud.sem_senha_pacs('{"nome":"PACS","senha":"x","url":"http://a"}'),
+                   '{"nome":"PACS"}'::jsonb, 'objeto sem senha e sem url http');
+select teste.igual(medcloud.sem_senha_pacs('[{"nome":"PACS","usuario":"u","url":"https://a"}]'),
+                   '[{"nome":"PACS","url":"https://a"}]'::jsonb, 'lista continua igual');
+select teste.igual(medcloud.sem_senha_pacs('"senha: 123"'), null::jsonb, 'texto solto vira nulo');
+select teste.igual(medcloud.sem_senha_pacs(null), null::jsonb, 'nulo continua nulo');
+
+begin;
+insert into public.exames (paciente_id, categoria, dados_estruturados)
+values ('HHHHHHHHHHHHHHHHHHHHHHHHHHHH', 'Imagem', '{"tipo":"pacs","nome":"PACS","login":"u","senha":"s"}');
+select teste.igual((select dados_estruturados::jsonb from public.exames
+                     where paciente_hash = medcloud.hash_codigo('HHHHHHHHHHHHHHHHHHHHHHHHHHHH')),
+                   '{"tipo":"pacs","nome":"PACS"}'::jsonb, 'gatilho limpa objeto ao gravar');
+rollback;
+
+-- Tabela exames: nada direto para visitante; conta logada só insere (e o RLS deixa só o laboratório).
+begin;
+select teste.entrar('anon');
+select teste.espera_erro($$select count(*) from public.exames$$, 'permission denied');
+select teste.espera_erro($$insert into public.exames (paciente_id) values ('0123456789ABCDEFGHJKMNPQRSTV')$$,
+                         'permission denied');
+select teste.espera_erro($$delete from public.exames$$, 'permission denied');
+rollback;
+
+begin;
+select teste.entrar('authenticated', :'pac');
+select teste.espera_erro($$select count(*) from public.exames$$, 'permission denied');
+select teste.espera_erro($$update public.exames set categoria = 'x'$$, 'permission denied');
+select teste.espera_erro($$delete from public.exames$$, 'permission denied');
+select teste.espera_erro($$insert into public.exames (paciente_id) values ('0123456789ABCDEFGHJKMNPQRSTV')$$,
+                         'row-level security');
+rollback;
+
+
+-- Bucket do backup: privado e sem regra para visitante ou conta logada.
+select teste.igual((select public from storage.buckets where id = 'backups'), false, 'bucket backups privado');
+begin;
+select teste.entrar('authenticated', :'lab', '{"papel":"laboratorio"}');
+select teste.espera_erro($$insert into storage.objects (bucket_id, name) values ('backups', 'x.sql.gz.age')$$,
+                         'row-level security');
+rollback;
