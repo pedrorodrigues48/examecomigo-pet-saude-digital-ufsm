@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Botao from '../components/Botao';
 import Cabecalho from '../components/Cabecalho';
@@ -49,7 +50,7 @@ export default function TelaNovaSenha() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['left', 'right', 'bottom']}>
       <ScrollView keyboardShouldPersistTaps="handled">
         <Cabecalho titulo="Nova senha" />
         <View style={styles.corpo}>

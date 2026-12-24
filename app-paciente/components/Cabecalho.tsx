@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cor, fonte } from '../lib/tema';
 import Marca from './Marca';
@@ -15,8 +16,10 @@ type Props = {
 
 /** Topo verde-escuro, igual ao da lista de exames. */
 export default function Cabecalho({ titulo, resumo, voltar }: Props) {
+  // O app ocupa a tela toda: sem esta folga, o topo fica debaixo da barra do relógio.
+  const { top } = useSafeAreaInsets();
   return (
-    <View style={styles.header}>
+    <View style={[styles.header, { paddingTop: top + 16 }]}>
       {voltar ? (
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
@@ -40,7 +43,7 @@ export default function Cabecalho({ titulo, resumo, voltar }: Props) {
 }
 
 const styles = StyleSheet.create({
-  header: { backgroundColor: cor.verdeNoite, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
+  header: { backgroundColor: cor.verdeNoite, paddingHorizontal: 20, paddingBottom: 20 },
   voltar: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, alignSelf: 'flex-start' },
   voltarTexto: { fontFamily: fonte.medio, fontSize: 15, color: '#FFFFFF' },
   titulo: { fontFamily: fonte.forte, fontSize: 26, color: '#FFFFFF', marginTop: 14, letterSpacing: -0.4 },
